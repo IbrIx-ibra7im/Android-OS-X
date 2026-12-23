@@ -148,6 +148,14 @@ namespace AndroidOsX.Updater
     {
         public bool AutoCheckEnabled { get; set; }
         public bool LightMode { get; set; }
+        public string EmulatorSizePreset { get; set; }
+        public int CustomEmuWidth { get; set; }
+        public int CustomEmuHeight { get; set; }
+        public string EmulatorDisplayPreset { get; set; }
+        public int CustomDispWidth { get; set; }
+        public int CustomDispHeight { get; set; }
+        public int CustomDispDpi { get; set; }
+        public bool AutoApplySizeOnStart { get; set; }
         public string DismissedVersion { get; set; }
         public string LastCheckedAt { get; set; }
         public string CachedReleaseJson { get; set; }
@@ -160,6 +168,14 @@ namespace AndroidOsX.Updater
         {
             AutoCheckEnabled = true;
             LightMode = false;
+            EmulatorSizePreset = "default";
+            CustomEmuWidth = 460;
+            CustomEmuHeight = 860;
+            EmulatorDisplayPreset = "default";
+            CustomDispWidth = 1080;
+            CustomDispHeight = 2400;
+            CustomDispDpi = 420;
+            AutoApplySizeOnStart = true;
             DismissedVersion = "";
             LastCheckedAt = "";
             CachedReleaseJson = "";

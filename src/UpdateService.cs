@@ -91,6 +91,26 @@ namespace AndroidOsX.Updater
             RaiseSettingsChanged();
         }
 
+        public static void SaveEmulatorSettings(
+            string sizePreset, int customW, int customH,
+            string displayPreset, int dispW, int dispH, int dispDpi,
+            bool autoApply)
+        {
+            lock (_sync)
+            {
+                if (_state == null) _state = LoadSettingsInternal();
+                _state.EmulatorSizePreset = string.IsNullOrWhiteSpace(sizePreset) ? "default" : sizePreset;
+                _state.CustomEmuWidth = customW > 200 ? customW : 460;
+                _state.CustomEmuHeight = customH > 300 ? customH : 860;
+                _state.EmulatorDisplayPreset = string.IsNullOrWhiteSpace(displayPreset) ? "default" : displayPreset;
+                _state.CustomDispWidth = dispW >= 320 ? dispW : 1080;
+                _state.CustomDispHeight = dispH >= 480 ? dispH : 2400;
+                _state.CustomDispDpi = dispDpi >= 120 ? dispDpi : 420;
+                _state.AutoApplySizeOnStart = autoApply;
+                SaveSettingsInternal(_state);
+            }
+        }
+
         public static void DismissVersion(string version)
         {
             lock (_sync)
@@ -127,6 +147,13 @@ namespace AndroidOsX.Updater
                     if (s != null)
                     {
                         if (s.ReleaseHistory == null) s.ReleaseHistory = new List<ReleaseHistoryEntry>();
+                        if (string.IsNullOrWhiteSpace(s.EmulatorSizePreset)) s.EmulatorSizePreset = "default";
+                        if (s.CustomEmuWidth <= 200) s.CustomEmuWidth = 460;
+                        if (s.CustomEmuHeight <= 300) s.CustomEmuHeight = 860;
+                        if (string.IsNullOrWhiteSpace(s.EmulatorDisplayPreset)) s.EmulatorDisplayPreset = "default";
+                        if (s.CustomDispWidth < 320) s.CustomDispWidth = 1080;
+                        if (s.CustomDispHeight < 480) s.CustomDispHeight = 2400;
+                        if (s.CustomDispDpi < 120) s.CustomDispDpi = 420;
                         s.GithubOwner = UpdateConfig.DefaultGithubOwner;
                         s.Repository = UpdateConfig.DefaultRepository;
                         return s;
