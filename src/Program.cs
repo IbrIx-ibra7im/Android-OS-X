@@ -9,6 +9,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -19,8 +20,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Quick Launcher")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace AndroidOsX
 {
@@ -112,15 +113,10 @@ namespace AndroidOsX
             return null;
         }
 
-        public static SolidColorBrush BrushHex(string hex)
-        {
-            return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
-        }
-
         public static Viewbox MakeWhatsAppIcon(double size)
         {
             Canvas c = new Canvas { Width = 64, Height = 64 };
-            c.Children.Add(new Ellipse { Width = 60, Height = 60, Fill = BrushHex("#25D366") });
+            c.Children.Add(new Ellipse { Width = 60, Height = 60, Fill = AppTheme.Brush("#25D366") });
             Canvas.SetLeft(c.Children[0], 2);
             Canvas.SetTop(c.Children[0], 2);
             System.Windows.Shapes.Path p = new System.Windows.Shapes.Path
@@ -134,19 +130,20 @@ namespace AndroidOsX
 
         public static Viewbox MakeInfoIcon(double size)
         {
+            string blue = AppTheme.Current.AccentBlue;
             Canvas c = new Canvas { Width = 24, Height = 24 };
             Ellipse ring = new Ellipse
             {
                 Width = 20,
                 Height = 20,
-                Stroke = BrushHex("#58A6FF"),
+                Stroke = AppTheme.Brush(blue),
                 StrokeThickness = 2
             };
             Canvas.SetLeft(ring, 2);
             Canvas.SetTop(ring, 2);
             c.Children.Add(ring);
 
-            Ellipse dot = new Ellipse { Width = 2.6, Height = 2.6, Fill = BrushHex("#58A6FF") };
+            Ellipse dot = new Ellipse { Width = 2.6, Height = 2.6, Fill = AppTheme.Brush(blue) };
             Canvas.SetLeft(dot, 10.7);
             Canvas.SetTop(dot, 6.2);
             c.Children.Add(dot);
@@ -154,7 +151,7 @@ namespace AndroidOsX
             Line stem = new Line
             {
                 X1 = 12, Y1 = 11, X2 = 12, Y2 = 17,
-                Stroke = BrushHex("#58A6FF"),
+                Stroke = AppTheme.Brush(blue),
                 StrokeThickness = 2,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
@@ -329,18 +326,19 @@ namespace AndroidOsX
             return RunProcessCapture(AdbExe, args, timeoutMs);
         }
 
-        public static Button MakeStyledButton(object content, string bgHex, string fgHex, double fontSize, Thickness padding, string borderHex)
+        public static Button MakeStyledButton(object content, string bgHex, string fgHex, double fontSize, Thickness padding, string borderHex, double minHeight)
         {
             Button btn = new Button
             {
                 Content = content,
-                Background = BrushHex(bgHex),
-                Foreground = BrushHex(fgHex),
+                Background = AppTheme.Brush(bgHex),
+                Foreground = AppTheme.Brush(fgHex),
                 FontWeight = FontWeights.SemiBold,
                 FontSize = fontSize,
+                MinHeight = minHeight,
                 Padding = padding,
                 BorderThickness = string.IsNullOrEmpty(borderHex) ? new Thickness(0) : new Thickness(1),
-                BorderBrush = string.IsNullOrEmpty(borderHex) ? Brushes.Transparent : BrushHex(borderHex),
+                BorderBrush = string.IsNullOrEmpty(borderHex) ? Brushes.Transparent : AppTheme.Brush(borderHex),
                 Cursor = Cursors.Hand
             };
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
@@ -376,22 +374,32 @@ namespace AndroidOsX
 
         public AppInfoDialog(Window owner)
         {
+            ThemePalette pal = AppTheme.Current;
+            Rect wa = SystemParameters.WorkArea;
+
             Owner = owner;
             Title = "معلومات التطبيق - " + AppEnv.AppName;
             Icon = AppEnv.LoadEmbeddedIcon();
-            Width = 440;
+            Width = Math.Min(470, Math.Max(360, wa.Width * 0.90));
+            MaxHeight = wa.Height * 0.90;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.NoResize;
             FlowDirection = FlowDirection.RightToLeft;
-            Background = AppEnv.BrushHex("#121417");
-            Foreground = AppEnv.BrushHex("#E6EDF3");
+            Background = AppTheme.Brush(pal.WindowBg);
+            Foreground = AppTheme.Brush(pal.TextPrimary);
             FontFamily = new FontFamily("Segoe UI");
+
+            ScrollViewer sv = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = AppTheme.Brush(pal.WindowBg)
+            };
 
             StackPanel root = new StackPanel { Margin = new Thickness(18) };
 
             // Header Card
-            Border headerCard = MakeCard("#1B1F24", "#30363D");
+            Border headerCard = MakeCard(pal.CardBg, pal.CardBorder);
             Grid hGrid = new Grid();
             hGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             hGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -407,14 +415,14 @@ namespace AndroidOsX
                 Text = "\u200e" + AppEnv.AppName + "  v" + UpdateConfig.CurrentVersion + "\u200e",
                 FontSize = 19,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
                 TextAlignment = TextAlignment.Left
             });
             titleCol.Children.Add(new TextBlock
             {
                 Text = "لوحة التحكم والتشغيل السريع لمحاكي أندرويد",
                 FontSize = 12,
-                Foreground = AppEnv.BrushHex("#8B949E")
+                Foreground = AppTheme.Brush(pal.TextMuted)
             });
             Grid.SetColumn(titleCol, 1);
             hGrid.Children.Add(titleCol);
@@ -422,14 +430,14 @@ namespace AndroidOsX
             root.Children.Add(headerCard);
 
             // Description Card
-            Border descCard = MakeCard("#1B1F24", "#30363D");
+            Border descCard = MakeCard(pal.CardBg, pal.CardBorder);
             StackPanel dStack = new StackPanel();
             dStack.Children.Add(new TextBlock
             {
                 Text = "عن التطبيق",
                 FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = AppEnv.BrushHex("#58A6FF"),
+                Foreground = AppTheme.Brush(pal.AccentBlue),
                 Margin = new Thickness(0, 0, 0, 4)
             });
             dStack.Children.Add(new TextBlock
@@ -439,24 +447,24 @@ namespace AndroidOsX
                        "• تكبير شاشة المحاكي تلقائياً وإخفاء إطار الهاتف (-no-skin).\n" +
                        "• تفعيل اللغة العربية (ar-EG) داخل المحاكي.\n" +
                        "• تثبيت ملفات APK عبر السحب والإفلات باستخدام ADB.\n" +
-                       "• التحديث المباشر والآمن عبر GitHub Releases.",
+                       "• التحديث المباشر والآمن والتحقق التلقائي من الإصدارات.",
                 FontSize = 12,
-                Foreground = AppEnv.BrushHex("#C9D1D9"),
+                Foreground = AppTheme.Brush(pal.TextSecondary),
                 TextWrapping = TextWrapping.Wrap,
                 LineHeight = 20
             });
             descCard.Child = dStack;
             root.Children.Add(descCard);
 
-            // Updates Button Card (Technical details card intentionally REMOVED per user request)
-            Border updCard = MakeCard("#1B1F24", "#30363D");
+            // Updates Button Card (No GitHub / Repo mention)
+            Border updCard = MakeCard(pal.CardBg, pal.CardBorder);
             Grid updGrid = new Grid();
             updGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             updGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            StackPanel updTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            updTxt.Children.Add(new TextBlock { Text = "نظام التحديثات", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White });
-            updTxt.Children.Add(new TextBlock { Text = "التحقق من وجود إصدار أحدث عبر GitHub", FontSize = 11.5, Foreground = AppEnv.BrushHex("#8B949E") });
-            Button updBtn = AppEnv.MakeStyledButton("إدارة التحديثات", "#1F6FEB", "#FFFFFF", 12, new Thickness(12, 7, 12, 7), null);
+            StackPanel updTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            updTxt.Children.Add(new TextBlock { Text = "نظام التحديثات", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppTheme.Brush(pal.TextPrimary) });
+            updTxt.Children.Add(new TextBlock { Text = "التحقق من وجود إصدار أحدث وتنزيله بأمان", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), TextWrapping = TextWrapping.Wrap });
+            Button updBtn = AppEnv.MakeStyledButton("إدارة التحديثات", "#1F6FEB", "#FFFFFF", 12, new Thickness(12, 7, 12, 7), null, 34);
             updBtn.Click += delegate
             {
                 UpdateScreen screen = new UpdateScreen(this);
@@ -469,14 +477,14 @@ namespace AndroidOsX
             root.Children.Add(updCard);
 
             // WhatsApp Contact Card
-            Border waCard = MakeCard("#112419", "#25D366");
+            Border waCard = MakeCard(pal.WhatsAppCardBg, pal.WhatsAppBorder);
             StackPanel cStack = new StackPanel();
             cStack.Children.Add(new TextBlock
             {
                 Text = "التواصل والدعم الفني عبر واتساب",
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = AppEnv.BrushHex("#25D366"),
+                Foreground = AppTheme.Brush(pal.WhatsAppBtnFg),
                 Margin = new Thickness(0, 0, 0, 8)
             });
 
@@ -490,17 +498,17 @@ namespace AndroidOsX
             waContent.Children.Add(new TextBlock
             {
                 Text = "  " + AppEnv.WhatsAppDisplay,
-                Foreground = AppEnv.BrushHex("#0B1A10"),
+                Foreground = Brushes.White,
                 FontWeight = FontWeights.Bold,
                 FontSize = 13,
                 VerticalAlignment = VerticalAlignment.Center
             });
-            Button waBtn = AppEnv.MakeStyledButton(waContent, "#25D366", "#0B1A10", 13, new Thickness(12, 8, 12, 8), null);
+            Button waBtn = AppEnv.MakeStyledButton(waContent, "#1F9D55", "#FFFFFF", 13, new Thickness(12, 8, 12, 8), null, 38);
             waBtn.Click += delegate { AppEnv.OpenWhatsApp(); };
             Grid.SetColumn(waBtn, 0);
             cRow.Children.Add(waBtn);
 
-            _copyBtn = AppEnv.MakeStyledButton("نسخ الرقم", "#21262D", "#E6EDF3", 12, new Thickness(12, 8, 12, 8), "#30363D");
+            _copyBtn = AppEnv.MakeStyledButton("نسخ الرقم", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(12, 8, 12, 8), pal.NeutralBtnBorder, 38);
             _copyBtn.Click += delegate
             {
                 Clipboard.SetText(AppEnv.WhatsAppNumber);
@@ -517,20 +525,21 @@ namespace AndroidOsX
             root.Children.Add(waCard);
 
             // Close button
-            Button closeBtn = AppEnv.MakeStyledButton("إغلاق", "#30363D", "#FFFFFF", 12.5, new Thickness(24, 8, 24, 8), null);
+            Button closeBtn = AppEnv.MakeStyledButton("إغلاق", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(24, 8, 24, 8), pal.NeutralBtnBorder, 36);
             closeBtn.HorizontalAlignment = HorizontalAlignment.Left;
             closeBtn.Click += delegate { Close(); };
             root.Children.Add(closeBtn);
 
-            Content = root;
+            sv.Content = root;
+            Content = sv;
         }
 
         private static Border MakeCard(string bg, string border)
         {
             return new Border
             {
-                Background = AppEnv.BrushHex(bg),
-                BorderBrush = AppEnv.BrushHex(border),
+                Background = AppTheme.Brush(bg),
+                BorderBrush = AppTheme.Brush(border),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(14, 11, 14, 11),
@@ -557,11 +566,25 @@ namespace AndroidOsX
         private Button _arabicNowBtn;
         private Border _dropZone;
         private TextBox _logBox;
+        private Grid _twoColGrid;
 
         private DispatcherTimer _timer;
         private bool _pendingAutoMax;
         private int _autoMaxDelayTicks;
         private bool _isStatusCheckBusy;
+        private bool _isWideLayout;
+
+        // Cached UI state preserved across theme/layout rebuilds
+        private List<string> _cachedAvds = new List<string>();
+        private int _savedAvdIndex = 0;
+        private int _savedBootIndex = 0;
+        private int _savedGpuIndex = 0;
+        private bool _savedAutoMax = true;
+        private bool _savedNoSkin = true;
+        private bool _savedArabic = true;
+        private bool _savedWipe = false;
+        private string _savedLogText = "";
+        private bool _lastRunningState = false;
 
         public EmulatorControlWindow()
         {
@@ -569,24 +592,61 @@ namespace AndroidOsX
             Icon = AppEnv.LoadEmbeddedIcon();
             AllowDrop = true;
             FlowDirection = FlowDirection.RightToLeft;
-            Background = AppEnv.BrushHex("#121417");
-            Foreground = AppEnv.BrushHex("#E6EDF3");
             FontFamily = new FontFamily("Segoe UI");
 
             Rect wa = SystemParameters.WorkArea;
-            Width = Math.Min(560, Math.Max(460, wa.Width * 0.39));
-            Height = Math.Min(740, Math.Max(560, wa.Height * 0.84));
+            Width = Math.Min(1160, Math.Max(700, wa.Width * 0.86));
+            Height = Math.Min(760, Math.Max(520, wa.Height * 0.88));
             MinWidth = 440;
-            MinHeight = 520;
+            MinHeight = 460;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            // Open full-screen (maximized) on startup
+            WindowState = WindowState.Maximized;
 
+            _isWideLayout = (wa.Width >= 840);
             BuildUI();
 
             DragEnter += OnDragEnterApk;
             DragLeave += OnDragLeaveApk;
             Drop += OnDropApk;
-
+            SizeChanged += OnWindowSizeChanged;
             Loaded += OnWindowLoaded;
+        }
+
+        private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            bool shouldBeWide = e.NewSize.Width >= 840;
+            if (shouldBeWide != _isWideLayout)
+            {
+                _isWideLayout = shouldBeWide;
+                SaveUiState();
+                BuildUI();
+                ApplyStatusToUi(_lastRunningState);
+            }
+            else if (_isWideLayout && _twoColGrid != null)
+            {
+                _twoColGrid.MinHeight = Math.Max(430, e.NewSize.Height - 175);
+            }
+        }
+
+        private void SaveUiState()
+        {
+            if (_avdCombo != null && _avdCombo.SelectedIndex >= 0) _savedAvdIndex = _avdCombo.SelectedIndex;
+            if (_bootCombo != null && _bootCombo.SelectedIndex >= 0) _savedBootIndex = _bootCombo.SelectedIndex;
+            if (_gpuCombo != null && _gpuCombo.SelectedIndex >= 0) _savedGpuIndex = _gpuCombo.SelectedIndex;
+            if (_autoMaxChk != null) _savedAutoMax = (_autoMaxChk.IsChecked == true);
+            if (_noSkinChk != null) _savedNoSkin = (_noSkinChk.IsChecked == true);
+            if (_arabicChk != null) _savedArabic = (_arabicChk.IsChecked == true);
+            if (_wipeChk != null) _savedWipe = (_wipeChk.IsChecked == true);
+            if (_logBox != null) _savedLogText = _logBox.Text;
+        }
+
+        private void ToggleTheme()
+        {
+            SaveUiState();
+            UpdateService.SetLightMode(!UpdateService.State.LightMode);
+            BuildUI();
+            ApplyStatusToUi(_lastRunningState);
         }
 
         private void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -599,7 +659,6 @@ namespace AndroidOsX
             _timer.Tick += delegate { UpdateStatusAsync(); };
             _timer.Start();
 
-            // Silent auto-check for updates on startup if configured & enabled
             if (UpdateService.IsConfigured() && UpdateService.State.AutoCheckEnabled)
             {
                 DispatcherTimer updTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
@@ -629,43 +688,71 @@ namespace AndroidOsX
 
         private void BuildUI()
         {
-            Grid root = new Grid { Margin = new Thickness(16, 14, 16, 12) };
-            for (int i = 0; i < 8; i++)
-            {
-                root.RowDefinitions.Add(new RowDefinition { Height = (i == 6) ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-            }
+            ThemePalette pal = AppTheme.Current;
+            Background = AppTheme.Brush(pal.WindowBg);
+            Foreground = AppTheme.Brush(pal.TextPrimary);
 
-            // 0: Header
-            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            Grid outerShell = new Grid { Background = AppTheme.Brush(pal.WindowBg) };
+            Grid container = new Grid
+            {
+                MaxWidth = 1240,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(20, 16, 20, 14)
+            };
+            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Header
+            container.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Main body
+            container.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Footer
+
+            // ===== HEADER =====
+            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 14) };
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            StackPanel titleStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 12, 0) };
+            StackPanel titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            ImageSource ico = AppEnv.LoadEmbeddedIcon();
+            if (ico != null)
+            {
+                titleRow.Children.Add(new Image
+                {
+                    Source = ico,
+                    Width = 38,
+                    Height = 38,
+                    Margin = new Thickness(0, 0, 12, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            StackPanel titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             titleStack.Children.Add(new TextBlock
             {
                 Text = AppEnv.AppName,
-                FontSize = 21,
+                FontSize = 22,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
-                TextAlignment = TextAlignment.Left
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                FlowDirection = FlowDirection.LeftToRight,
+                HorizontalAlignment = HorizontalAlignment.Right
             });
             titleStack.Children.Add(new TextBlock
             {
-                Text = "v" + UpdateConfig.CurrentVersion + "  ·  " + AppEnv.SdkRoot,
-                FontSize = 11,
-                Foreground = AppEnv.BrushHex("#8B949E"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                FlowDirection = FlowDirection.LeftToRight,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                TextAlignment = TextAlignment.Right
+                Text = "لوحة التحكم السريعة  ·  \u200ev" + UpdateConfig.CurrentVersion + "\u200e",
+                FontSize = 11.5,
+                Foreground = AppTheme.Brush(pal.TextMuted)
             });
-            Grid.SetColumn(titleStack, 0);
-            hdr.Children.Add(titleStack);
+            titleRow.Children.Add(titleStack);
+            Grid.SetColumn(titleRow, 0);
+            hdr.Children.Add(titleRow);
 
-            StackPanel hdrRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            Button maxWinBtn = AppEnv.MakeStyledButton("⛶", "#21262D", "#FFFFFF", 13, new Thickness(10, 5, 10, 5), null);
+            WrapPanel hdrRight = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            string themeLabel = pal.IsLight ? "🌙  الوضع الداكن" : "☀  الوضع الفاتح";
+            Button themeBtn = AppEnv.MakeStyledButton(themeLabel, pal.CardBg, pal.TextPrimary, 12, new Thickness(12, 6, 12, 6), pal.CardBorder, 34);
+            themeBtn.ToolTip = pal.IsLight ? "التبديل إلى الوضع الداكن" : "التبديل إلى الوضع الفاتح";
+            themeBtn.Margin = new Thickness(0, 2, 8, 2);
+            themeBtn.Click += delegate { ToggleTheme(); };
+            hdrRight.Children.Add(themeBtn);
+
+            Button maxWinBtn = AppEnv.MakeStyledButton("⛶", pal.NeutralBtnBg, pal.NeutralBtnFg, 13, new Thickness(10, 5, 10, 5), pal.NeutralBtnBorder, 34);
             maxWinBtn.ToolTip = "تكبير / استعادة نافذة التحكم";
-            maxWinBtn.Margin = new Thickness(0, 0, 8, 0);
+            maxWinBtn.Margin = new Thickness(0, 2, 8, 2);
             maxWinBtn.Click += delegate
             {
                 WindowState = (WindowState == WindowState.Maximized) ? WindowState.Normal : WindowState.Maximized;
@@ -674,14 +761,30 @@ namespace AndroidOsX
 
             _statusBadge = new Border
             {
-                Background = AppEnv.BrushHex("#21262D"),
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(10, 5, 10, 5),
+                Background = AppTheme.Brush(pal.StatusStoppedBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(12, 6, 12, 6),
+                Margin = new Thickness(0, 2, 0, 2),
                 VerticalAlignment = VerticalAlignment.Center
             };
             StackPanel stRow = new StackPanel { Orientation = Orientation.Horizontal };
-            _statusDot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = AppEnv.BrushHex("#8B949E"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-            _statusText = new TextBlock { Text = "جاري الفحص...", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = AppEnv.BrushHex("#E6EDF3") };
+            _statusDot = new System.Windows.Shapes.Ellipse
+            {
+                Width = 9,
+                Height = 9,
+                Fill = AppTheme.Brush(pal.StatusStoppedFg),
+                Margin = new Thickness(0, 0, 7, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _statusText = new TextBlock
+            {
+                Text = "جاري الفحص...",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.StatusStoppedFg)
+            };
             stRow.Children.Add(_statusDot);
             stRow.Children.Add(_statusText);
             _statusBadge.Child = stRow;
@@ -690,64 +793,194 @@ namespace AndroidOsX
             Grid.SetColumn(hdrRight, 1);
             hdr.Children.Add(hdrRight);
             Grid.SetRow(hdr, 0);
-            root.Children.Add(hdr);
+            container.Children.Add(hdr);
 
-            // 1: AVD Card
-            Border avdCard = MakeCard();
+            // ===== BUILD SHARED CONTROLS =====
+            Border avdCard = BuildAvdCard(pal);
+            Border optCard = BuildOptionsCard(pal);
+            Grid primRow = BuildPrimaryButtons(pal);
+            Grid utilRow = BuildUtilityButtons(pal);
+            _dropZone = BuildDropZone(pal);
+            Border logCard = BuildLogCard(pal);
+
+            // ===== MAIN BODY (RESPONSIVE 2-COL OR 1-COL) =====
+            ScrollViewer bodyScroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+
+            if (_isWideLayout)
+            {
+                Grid twoCol = new Grid();
+                _twoColGrid = twoCol;
+                twoCol.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.08, GridUnitType.Star) });
+                twoCol.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+                twoCol.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+
+                StackPanel controlsCol = new StackPanel();
+                controlsCol.Children.Add(avdCard);
+                controlsCol.Children.Add(optCard);
+                controlsCol.Children.Add(primRow);
+                controlsCol.Children.Add(utilRow);
+                Grid.SetColumn(controlsCol, 0);
+                twoCol.Children.Add(controlsCol);
+
+                Grid rightCol = new Grid();
+                rightCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                rightCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                Grid.SetRow(_dropZone, 0);
+                Grid.SetRow(logCard, 1);
+                rightCol.Children.Add(_dropZone);
+                rightCol.Children.Add(logCard);
+                Grid.SetColumn(rightCol, 2);
+                twoCol.Children.Add(rightCol);
+
+                double curH = (ActualHeight > 0) ? ActualHeight : SystemParameters.WorkArea.Height;
+                twoCol.MinHeight = Math.Max(430, curH - 175);
+                bodyScroll.Content = twoCol;
+            }
+            else
+            {
+                _twoColGrid = null;
+                StackPanel oneCol = new StackPanel();
+                oneCol.Children.Add(avdCard);
+                oneCol.Children.Add(optCard);
+                oneCol.Children.Add(primRow);
+                oneCol.Children.Add(utilRow);
+                oneCol.Children.Add(_dropZone);
+                logCard.MinHeight = 190;
+                oneCol.Children.Add(logCard);
+                bodyScroll.Content = oneCol;
+            }
+
+            Grid.SetRow(bodyScroll, 1);
+            container.Children.Add(bodyScroll);
+
+            // ===== FOOTER BAR =====
+            Grid footer = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            WrapPanel footerStart = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            StackPanel infoContent = new StackPanel { Orientation = Orientation.Horizontal };
+            infoContent.Children.Add(AppEnv.MakeInfoIcon(17));
+            infoContent.Children.Add(new TextBlock { Text = "  معلومات التطبيق", Foreground = AppTheme.Brush(pal.TextPrimary), FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
+            Button infoBtn = AppEnv.MakeStyledButton(infoContent, pal.CardBg, pal.TextPrimary, 12.5, new Thickness(14, 7, 14, 7), pal.CardBorder, 38);
+            infoBtn.Margin = new Thickness(0, 2, 8, 2);
+            infoBtn.ToolTip = "عرض معلومات التطبيق والدعم الفني";
+            infoBtn.Click += delegate
+            {
+                AppInfoDialog dlg = new AppInfoDialog(this);
+                dlg.ShowDialog();
+            };
+            footerStart.Children.Add(infoBtn);
+
+            Button updatesBtn = AppEnv.MakeStyledButton("⟳  التحديثات", pal.CardBg, pal.AccentBlue, 12.5, new Thickness(14, 7, 14, 7), pal.CardBorder, 38);
+            updatesBtn.Margin = new Thickness(0, 2, 8, 2);
+            updatesBtn.ToolTip = "فحص وإدارة تحديثات التطبيق";
+            updatesBtn.Click += delegate
+            {
+                UpdateScreen screen = new UpdateScreen(this);
+                screen.ShowDialog();
+            };
+            footerStart.Children.Add(updatesBtn);
+
+            Grid.SetColumn(footerStart, 0);
+            footer.Children.Add(footerStart);
+
+            StackPanel waContent = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight };
+            waContent.Children.Add(AppEnv.MakeWhatsAppIcon(19));
+            waContent.Children.Add(new TextBlock
+            {
+                Text = "  " + AppEnv.WhatsAppDisplay,
+                Foreground = AppTheme.Brush(pal.WhatsAppBtnFg),
+                FontWeight = FontWeights.Bold,
+                FontSize = 12.5,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            Button waBtn = AppEnv.MakeStyledButton(waContent, pal.WhatsAppBtnBg, pal.WhatsAppBtnFg, 12.5, new Thickness(14, 6, 14, 6), pal.WhatsAppBorder, 38);
+            waBtn.Margin = new Thickness(0, 2, 0, 2);
+            waBtn.ToolTip = "التواصل عبر واتساب: " + AppEnv.WhatsAppDisplay;
+            waBtn.Click += delegate
+            {
+                AppEnv.OpenWhatsApp();
+                Log("Opened WhatsApp contact.");
+            };
+            Grid.SetColumn(waBtn, 1);
+            footer.Children.Add(waBtn);
+
+            Grid.SetRow(footer, 2);
+            container.Children.Add(footer);
+
+            outerShell.Children.Add(container);
+            Content = outerShell;
+        }
+
+        private Border BuildAvdCard(ThemePalette pal)
+        {
+            Border avdCard = MakeCard(pal);
             StackPanel avdStack = new StackPanel();
-            avdStack.Children.Add(new TextBlock { Text = "الجهاز الافتراضي (AVD)", FontSize = 12, Foreground = AppEnv.BrushHex("#8B949E"), Margin = new Thickness(0, 0, 0, 6) });
+            avdStack.Children.Add(new TextBlock { Text = "الجهاز الافتراضي (AVD)", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppTheme.Brush(pal.TextMuted), Margin = new Thickness(0, 0, 0, 6) });
             Grid avdRow = new Grid();
             avdRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             avdRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             avdRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            _avdCombo = MakeCombo(FlowDirection.LeftToRight);
+            _avdCombo = MakeCombo(FlowDirection.LeftToRight, pal);
+            foreach (string a in _cachedAvds) _avdCombo.Items.Add(a);
+            if (_avdCombo.Items.Count > 0)
+            {
+                _avdCombo.SelectedIndex = Math.Min(_savedAvdIndex, _avdCombo.Items.Count - 1);
+            }
             Grid.SetColumn(_avdCombo, 0);
             avdRow.Children.Add(_avdCombo);
 
-            Button refBtn = AppEnv.MakeStyledButton("تحديث", "#30363D", "#FFFFFF", 12, new Thickness(14, 6, 14, 6), null);
+            Button refBtn = AppEnv.MakeStyledButton("تحديث", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(16, 6, 16, 6), pal.NeutralBtnBorder, 34);
             refBtn.Click += delegate { RefreshAvdsAsync(); };
             Grid.SetColumn(refBtn, 2);
             avdRow.Children.Add(refBtn);
 
             avdStack.Children.Add(avdRow);
             avdCard.Child = avdStack;
-            Grid.SetRow(avdCard, 1);
-            root.Children.Add(avdCard);
+            return avdCard;
+        }
 
-            // 2: Options Card
-            Border optCard = MakeCard();
+        private Border BuildOptionsCard(ThemePalette pal)
+        {
+            Border optCard = MakeCard(pal);
             Grid optGrid = new Grid();
             optGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             optGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             optGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             for (int r = 0; r < 5; r++) optGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            StackPanel bootStack = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-            bootStack.Children.Add(new TextBlock { Text = "وضع التشغيل (Boot)", FontSize = 12, Foreground = AppEnv.BrushHex("#8B949E"), Margin = new Thickness(0, 0, 0, 4) });
-            _bootCombo = MakeCombo(FlowDirection.RightToLeft);
+            StackPanel bootStack = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            bootStack.Children.Add(new TextBlock { Text = "وضع التشغيل (Boot)", FontSize = 12, Foreground = AppTheme.Brush(pal.TextMuted), Margin = new Thickness(0, 0, 0, 4) });
+            _bootCombo = MakeCombo(FlowDirection.RightToLeft, pal);
             _bootCombo.Items.Add("Quick Boot (سريع)");
             _bootCombo.Items.Add("Cold Boot (بارد)");
-            _bootCombo.SelectedIndex = 0;
+            _bootCombo.SelectedIndex = _savedBootIndex;
             bootStack.Children.Add(_bootCombo);
             Grid.SetRow(bootStack, 0); Grid.SetColumn(bootStack, 0);
             optGrid.Children.Add(bootStack);
 
-            StackPanel gpuStack = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-            gpuStack.Children.Add(new TextBlock { Text = "معالج الرسوميات (GPU)", FontSize = 12, Foreground = AppEnv.BrushHex("#8B949E"), Margin = new Thickness(0, 0, 0, 4) });
-            _gpuCombo = MakeCombo(FlowDirection.LeftToRight);
+            StackPanel gpuStack = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            gpuStack.Children.Add(new TextBlock { Text = "معالج الرسوميات (GPU)", FontSize = 12, Foreground = AppTheme.Brush(pal.TextMuted), Margin = new Thickness(0, 0, 0, 4) });
+            _gpuCombo = MakeCombo(FlowDirection.LeftToRight, pal);
             _gpuCombo.Items.Add("auto");
             _gpuCombo.Items.Add("host");
             _gpuCombo.Items.Add("swiftshader_indirect");
-            _gpuCombo.SelectedIndex = 0;
+            _gpuCombo.SelectedIndex = _savedGpuIndex;
             gpuStack.Children.Add(_gpuCombo);
             Grid.SetRow(gpuStack, 0); Grid.SetColumn(gpuStack, 2);
             optGrid.Children.Add(gpuStack);
 
-            _autoMaxChk = MakeCheck("فتح شاشة المحاكي بحجم كبير تلقائياً (ملء الشاشة)", "#7EE787", true);
-            _noSkinChk = MakeCheck("إخفاء إطار الهاتف (-no-skin) لتوافق أفضل مع جميع الشاشات", "#58A6FF", true);
-            _arabicChk = MakeCheck("دعم وتشغيل اللغة العربية داخل المحاكي (ar-EG)", "#D2A8FF", true);
-            _wipeChk = MakeCheck("مسح البيانات عند التشغيل (-wipe-data)", "#F0883E", false);
+            _autoMaxChk = MakeCheck("فتح شاشة المحاكي بحجم كبير تلقائياً (ملء الشاشة)", pal.AccentGreen, _savedAutoMax);
+            _noSkinChk = MakeCheck("إخفاء إطار الهاتف (-no-skin) لتوافق أفضل مع جميع الشاشات", pal.AccentBlue, _savedNoSkin);
+            _arabicChk = MakeCheck("دعم وتشغيل اللغة العربية داخل المحاكي (ar-EG)", pal.AccentPurple, _savedArabic);
+            _wipeChk = MakeCheck("مسح البيانات عند التشغيل (-wipe-data)", pal.AccentOrange, _savedWipe);
 
             Grid.SetRow(_autoMaxChk, 1); Grid.SetColumnSpan(_autoMaxChk, 3);
             Grid.SetRow(_noSkinChk, 2); Grid.SetColumnSpan(_noSkinChk, 3);
@@ -759,38 +992,39 @@ namespace AndroidOsX
             optGrid.Children.Add(_wipeChk);
 
             optCard.Child = optGrid;
-            Grid.SetRow(optCard, 2);
-            root.Children.Add(optCard);
+            return optCard;
+        }
 
-            // 3: Primary Buttons
-            Grid prim = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        private Grid BuildPrimaryButtons(ThemePalette pal)
+        {
+            Grid prim = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             prim.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             prim.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             prim.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _startBtn = AppEnv.MakeStyledButton("▶  تشغيل المحاكي", "#238636", "#FFFFFF", 15, new Thickness(12, 11, 12, 11), null);
+            _startBtn = AppEnv.MakeStyledButton("▶  تشغيل المحاكي", "#238636", "#FFFFFF", 15, new Thickness(12, 11, 12, 11), null, 46);
             _startBtn.Click += delegate { StartEmulator(); };
             Grid.SetColumn(_startBtn, 0);
             prim.Children.Add(_startBtn);
 
-            _stopBtn = AppEnv.MakeStyledButton("■  إيقاف", "#DA3633", "#FFFFFF", 14, new Thickness(12, 11, 12, 11), null);
+            _stopBtn = AppEnv.MakeStyledButton("■  إيقاف", "#DA3633", "#FFFFFF", 14, new Thickness(12, 11, 12, 11), null, 46);
             _stopBtn.IsEnabled = false;
             _stopBtn.Click += delegate { StopEmulator(); };
             Grid.SetColumn(_stopBtn, 2);
             prim.Children.Add(_stopBtn);
+            return prim;
+        }
 
-            Grid.SetRow(prim, 3);
-            root.Children.Add(prim);
-
-            // 4: Utility Buttons
+        private Grid BuildUtilityButtons(ThemePalette pal)
+        {
             Grid util = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _maxEmuBtn = AppEnv.MakeStyledButton("⛶  تكبير المحاكي", "#1F6FEB", "#FFFFFF", 12, new Thickness(8, 8, 8, 8), null);
+            _maxEmuBtn = AppEnv.MakeStyledButton("⛶  تكبير المحاكي", "#1F6FEB", "#FFFFFF", 12.5, new Thickness(8, 8, 8, 8), null, 40);
             _maxEmuBtn.IsEnabled = false;
             _maxEmuBtn.Click += delegate
             {
@@ -800,151 +1034,143 @@ namespace AndroidOsX
             Grid.SetColumn(_maxEmuBtn, 0);
             util.Children.Add(_maxEmuBtn);
 
-            _arabicNowBtn = AppEnv.MakeStyledButton("🌐  تفعيل العربية", "#6E40C9", "#FFFFFF", 12, new Thickness(8, 8, 8, 8), null);
+            _arabicNowBtn = AppEnv.MakeStyledButton("🌐  تفعيل العربية", "#6E40C9", "#FFFFFF", 12.5, new Thickness(8, 8, 8, 8), null, 40);
             _arabicNowBtn.IsEnabled = false;
             _arabicNowBtn.Click += delegate { ApplyArabicNow(); };
             Grid.SetColumn(_arabicNowBtn, 2);
             util.Children.Add(_arabicNowBtn);
 
-            Button adbBtn = AppEnv.MakeStyledButton("📱  أجهزة ADB", "#30363D", "#FFFFFF", 12, new Thickness(8, 8, 8, 8), null);
+            Button adbBtn = AppEnv.MakeStyledButton("📱  أجهزة ADB", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(8, 8, 8, 8), pal.NeutralBtnBorder, 40);
             adbBtn.Click += delegate
             {
                 RunBg("ADB", delegate { return AppEnv.RunAdb("devices", 15000); });
             };
             Grid.SetColumn(adbBtn, 4);
             util.Children.Add(adbBtn);
+            return util;
+        }
 
-            Grid.SetRow(util, 4);
-            root.Children.Add(util);
-
-            // 5: Drag & Drop APK Zone
-            _dropZone = new Border
+        private Border BuildDropZone(ThemePalette pal)
+        {
+            Border dz = new Border
             {
                 AllowDrop = true,
-                Background = AppEnv.BrushHex("#161B22"),
-                BorderBrush = AppEnv.BrushHex("#30363D"),
+                Background = AppTheme.Brush(pal.DropZoneBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(2),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 10, 12, 10),
-                Margin = new Thickness(0, 0, 0, 10)
+                Padding = new Thickness(14, 12, 14, 12),
+                Margin = new Thickness(0, 0, 0, 12)
             };
             Grid dzGrid = new Grid();
             dzGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            dzGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             dzGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            StackPanel dzTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            dzTxt.Children.Add(new TextBlock { Text = "📦 اسحب ملف APK وأفلته هنا لتثبيته", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = AppEnv.BrushHex("#E6EDF3") });
-            dzTxt.Children.Add(new TextBlock { Text = "يدعم تثبيت تطبيق واحد أو عدة تطبيقات تلقائياً عبر ADB", FontSize = 11, Foreground = AppEnv.BrushHex("#8B949E") });
-            Button browseBtn = AppEnv.MakeStyledButton("اختيار APK", "#30363D", "#FFFFFF", 12, new Thickness(12, 7, 12, 7), null);
-            browseBtn.Click += delegate { BrowseApks(); };
-            Grid.SetColumn(browseBtn, 1);
-            dzGrid.Children.Add(dzTxt);
-            dzGrid.Children.Add(browseBtn);
-            _dropZone.Child = dzGrid;
-            Grid.SetRow(_dropZone, 5);
-            root.Children.Add(_dropZone);
 
-            // 6: Log Output
+            StackPanel dzTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            dzTxt.Children.Add(new TextBlock
+            {
+                Text = "📦 اسحب ملف APK وأفلته هنا لتثبيته",
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                TextWrapping = TextWrapping.Wrap
+            });
+            dzTxt.Children.Add(new TextBlock
+            {
+                Text = "يدعم تثبيت تطبيق واحد أو عدة تطبيقات تلقائياً عبر ADB",
+                FontSize = 11.5,
+                Foreground = AppTheme.Brush(pal.TextMuted),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            Grid.SetColumn(dzTxt, 0);
+            dzGrid.Children.Add(dzTxt);
+
+            Button browseBtn = AppEnv.MakeStyledButton("اختيار APK", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 38);
+            browseBtn.Click += delegate { BrowseApks(); };
+            Grid.SetColumn(browseBtn, 2);
+            dzGrid.Children.Add(browseBtn);
+            dz.Child = dzGrid;
+            return dz;
+        }
+
+        private Border BuildLogCard(ThemePalette pal)
+        {
+            Border card = new Border
+            {
+                Background = AppTheme.Brush(pal.CardBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 10, 12, 12),
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            Grid g = new Grid();
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            TextBlock title = new TextBlock
+            {
+                Text = "سجل العمليات (Log)",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.TextMuted),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            Grid.SetRow(title, 0);
+            g.Children.Add(title);
+
             _logBox = new TextBox
             {
                 IsReadOnly = true,
-                Background = AppEnv.BrushHex("#0D1117"),
-                Foreground = AppEnv.BrushHex("#8B949E"),
-                BorderBrush = AppEnv.BrushHex("#30363D"),
+                Text = _savedLogText,
+                Background = AppTheme.Brush(pal.LogBg),
+                Foreground = AppTheme.Brush(pal.LogFg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(1),
                 FontFamily = new FontFamily("Consolas"),
-                FontSize = 11,
+                FontSize = 11.5,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 TextWrapping = TextWrapping.Wrap,
                 FlowDirection = FlowDirection.LeftToRight,
                 Padding = new Thickness(8),
-                Margin = new Thickness(0, 0, 0, 10)
+                MinHeight = 160
             };
-            Grid.SetRow(_logBox, 6);
-            root.Children.Add(_logBox);
+            Grid.SetRow(_logBox, 1);
+            g.Children.Add(_logBox);
 
-            // 7: Footer Bar (Info + Updates + WhatsApp)
-            Grid footer = new Grid();
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            StackPanel infoContent = new StackPanel { Orientation = Orientation.Horizontal };
-            infoContent.Children.Add(AppEnv.MakeInfoIcon(17));
-            infoContent.Children.Add(new TextBlock { Text = "  معلومات التطبيق", Foreground = AppEnv.BrushHex("#E6EDF3"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
-            Button infoBtn = AppEnv.MakeStyledButton(infoContent, "#1B1F24", "#E6EDF3", 12, new Thickness(12, 7, 12, 7), "#30363D");
-            infoBtn.ToolTip = "عرض معلومات التطبيق والدعم الفني";
-            infoBtn.Click += delegate
-            {
-                AppInfoDialog dlg = new AppInfoDialog(this);
-                dlg.ShowDialog();
-            };
-            Grid.SetColumn(infoBtn, 0);
-            footer.Children.Add(infoBtn);
-
-            Button updatesBtn = AppEnv.MakeStyledButton("⟳  التحديثات", "#1B1F24", "#58A6FF", 12, new Thickness(12, 7, 12, 7), "#30363D");
-            updatesBtn.ToolTip = "فحص وإدارة تحديثات التطبيق عبر GitHub";
-            updatesBtn.Click += delegate
-            {
-                UpdateScreen screen = new UpdateScreen(this);
-                screen.ShowDialog();
-            };
-            Grid.SetColumn(updatesBtn, 2);
-            footer.Children.Add(updatesBtn);
-
-            StackPanel waContent = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight };
-            waContent.Children.Add(AppEnv.MakeWhatsAppIcon(19));
-            waContent.Children.Add(new TextBlock
-            {
-                Text = "  " + AppEnv.WhatsAppDisplay,
-                Foreground = AppEnv.BrushHex("#25D366"),
-                FontWeight = FontWeights.Bold,
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            Button waBtn = AppEnv.MakeStyledButton(waContent, "#112419", "#25D366", 12, new Thickness(12, 6, 12, 6), "#25D366");
-            waBtn.ToolTip = "التواصل عبر واتساب: " + AppEnv.WhatsAppDisplay;
-            waBtn.Click += delegate
-            {
-                AppEnv.OpenWhatsApp();
-                Log("Opened WhatsApp contact: " + AppEnv.WhatsAppUrl);
-            };
-            Grid.SetColumn(waBtn, 4);
-            footer.Children.Add(waBtn);
-
-            Grid.SetRow(footer, 7);
-            root.Children.Add(footer);
-
-            Content = root;
+            card.Child = g;
+            return card;
         }
 
-        private static Border MakeCard()
+        private static Border MakeCard(ThemePalette pal)
         {
             return new Border
             {
-                Background = AppEnv.BrushHex("#1B1F24"),
+                Background = AppTheme.Brush(pal.CardBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 10, 12, 10),
+                Padding = new Thickness(14, 11, 14, 11),
                 Margin = new Thickness(0, 0, 0, 10)
             };
         }
 
-        private static ComboBox MakeCombo(FlowDirection dir)
+        private static ComboBox MakeCombo(FlowDirection dir, ThemePalette pal)
         {
             ComboBox cb = new ComboBox
             {
-                Height = 32,
+                Height = 34,
                 FontSize = 12.5,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 FlowDirection = dir,
-                Foreground = AppEnv.BrushHex("#E6EDF3"),
-                Background = AppEnv.BrushHex("#0D1117"),
-                BorderBrush = AppEnv.BrushHex("#30363D"),
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                Background = AppTheme.Brush(pal.InputBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(1)
             };
 
-            // Custom dark ComboBox template
             string xaml =
                 "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
                 "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ComboBox'>" +
@@ -952,24 +1178,24 @@ namespace AndroidOsX
                 "<ToggleButton x:Name='ToggleButton' Grid.Column='2' Focusable='false' ClickMode='Press' " +
                 "IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'>" +
                 "<ToggleButton.Template><ControlTemplate TargetType='ToggleButton'>" +
-                "<Border Background='#0D1117' BorderBrush='#30363D' BorderThickness='1' CornerRadius='6'>" +
+                "<Border Background='" + pal.InputBg + "' BorderBrush='" + pal.CardBorder + "' BorderThickness='1' CornerRadius='6'>" +
                 "<Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='24'/></Grid.ColumnDefinitions>" +
-                "<Path Grid.Column='1' HorizontalAlignment='Center' VerticalAlignment='Center' Fill='#8B949E' Data='M0,0 L4,4 L8,0 Z'/>" +
+                "<Path Grid.Column='1' HorizontalAlignment='Center' VerticalAlignment='Center' Fill='" + pal.TextMuted + "' Data='M0,0 L4,4 L8,0 Z'/>" +
                 "</Grid></Border></ControlTemplate></ToggleButton.Template></ToggleButton>" +
                 "<ContentPresenter x:Name='ContentSite' IsHitTestVisible='False' Margin='10,3,26,3' VerticalAlignment='Center' HorizontalAlignment='Left' " +
                 "Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}'/>" +
                 "<Popup x:Name='Popup' Placement='Bottom' IsOpen='{TemplateBinding IsDropDownOpen}' AllowsTransparency='True' Focusable='False' PopupAnimation='Fade'>" +
-                "<Border MinWidth='{TemplateBinding ActualWidth}' Background='#161B22' BorderBrush='#30363D' BorderThickness='1' CornerRadius='6' Margin='0,2,0,0'>" +
+                "<Border MinWidth='{TemplateBinding ActualWidth}' Background='" + pal.CardBg + "' BorderBrush='" + pal.CardBorder + "' BorderThickness='1' CornerRadius='6' Margin='0,2,0,0'>" +
                 "<ScrollViewer><ItemsPresenter/></ScrollViewer></Border></Popup></Grid></ControlTemplate>";
-            cb.Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(xaml);
+            cb.Template = (ControlTemplate)XamlReader.Parse(xaml);
 
             Style itemStyle = new Style(typeof(ComboBoxItem));
-            itemStyle.Setters.Add(new Setter(Control.ForegroundProperty, AppEnv.BrushHex("#E6EDF3")));
+            itemStyle.Setters.Add(new Setter(Control.ForegroundProperty, AppTheme.Brush(pal.TextPrimary)));
             itemStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
             itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 6, 10, 6)));
             Trigger hover = new Trigger { Property = ComboBoxItem.IsHighlightedProperty, Value = true };
-            hover.Setters.Add(new Setter(Control.BackgroundProperty, AppEnv.BrushHex("#1F6FEB")));
-            hover.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White));
+            hover.Setters.Add(new Setter(Control.BackgroundProperty, AppTheme.Brush(pal.ComboHoverBg)));
+            hover.Setters.Add(new Setter(Control.ForegroundProperty, AppTheme.Brush(pal.ComboHoverFg)));
             itemStyle.Triggers.Add(hover);
             cb.ItemContainerStyle = itemStyle;
             return cb;
@@ -979,11 +1205,12 @@ namespace AndroidOsX
         {
             return new CheckBox
             {
-                Content = text,
+                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
                 IsChecked = isChecked,
-                Foreground = AppEnv.BrushHex(colorHex),
+                Foreground = AppTheme.Brush(colorHex),
                 FontSize = 12,
-                Margin = new Thickness(0, 3, 0, 3)
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 4)
             };
         }
 
@@ -992,6 +1219,7 @@ namespace AndroidOsX
             string ts = DateTime.Now.ToString("HH:mm:ss");
             _logBox.AppendText("[" + ts + "] " + msg + Environment.NewLine);
             _logBox.ScrollToEnd();
+            _savedLogText = _logBox.Text;
         }
 
         private void RunBg(string label, Func<string> fn)
@@ -1015,18 +1243,20 @@ namespace AndroidOsX
                 List<string> avds = AppEnv.ListAvds();
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    _cachedAvds = avds;
                     _avdCombo.Items.Clear();
                     if (avds.Count > 0)
                     {
                         foreach (string a in avds) _avdCombo.Items.Add(a);
                         _avdCombo.SelectedIndex = 0;
+                        _savedAvdIndex = 0;
                         Log("Loaded " + avds.Count + " AVD(s): " + string.Join(", ", avds));
                     }
                     else
                     {
                         Log("No AVDs found.");
                     }
-                    UpdateStatusAsync();
+                    ApplyStatusToUi(_lastRunningState);
                 }));
             });
         }
@@ -1041,41 +1271,48 @@ namespace AndroidOsX
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _isStatusCheckBusy = false;
-                    if (running)
-                    {
-                        _statusText.Text = "يعمل (Running)";
-                        _statusText.Foreground = AppEnv.BrushHex("#7EE787");
-                        _statusDot.Fill = AppEnv.BrushHex("#7EE787");
-                        _statusBadge.Background = AppEnv.BrushHex("#163322");
-                        _startBtn.IsEnabled = false;
-                        _stopBtn.IsEnabled = true;
-                        _maxEmuBtn.IsEnabled = true;
-                        _arabicNowBtn.IsEnabled = true;
-                        AppEnv.EnsureMaximizeBox();
-                        if (_pendingAutoMax)
-                        {
-                            if (_autoMaxDelayTicks > 0) _autoMaxDelayTicks--;
-                            else if (AppEnv.MaximizeEmulatorWindow(false))
-                            {
-                                _pendingAutoMax = false;
-                                Log("Emulator window maximized automatically.");
-                            }
-                        }
-                    }
-                    else
-                    {
-                        _statusText.Text = "متوقف (Stopped)";
-                        _statusText.Foreground = AppEnv.BrushHex("#8B949E");
-                        _statusDot.Fill = AppEnv.BrushHex("#8B949E");
-                        _statusBadge.Background = AppEnv.BrushHex("#21262D");
-                        _startBtn.IsEnabled = _avdCombo.Items.Count > 0;
-                        _stopBtn.IsEnabled = false;
-                        _maxEmuBtn.IsEnabled = false;
-                        _arabicNowBtn.IsEnabled = false;
-                        _pendingAutoMax = false;
-                    }
+                    _lastRunningState = running;
+                    ApplyStatusToUi(running);
                 }));
             });
+        }
+
+        private void ApplyStatusToUi(bool running)
+        {
+            ThemePalette pal = AppTheme.Current;
+            if (running)
+            {
+                _statusText.Text = "يعمل (Running)";
+                _statusText.Foreground = AppTheme.Brush(pal.StatusRunningFg);
+                _statusDot.Fill = AppTheme.Brush(pal.StatusRunningFg);
+                _statusBadge.Background = AppTheme.Brush(pal.StatusRunningBg);
+                _startBtn.IsEnabled = false;
+                _stopBtn.IsEnabled = true;
+                _maxEmuBtn.IsEnabled = true;
+                _arabicNowBtn.IsEnabled = true;
+                AppEnv.EnsureMaximizeBox();
+                if (_pendingAutoMax)
+                {
+                    if (_autoMaxDelayTicks > 0) _autoMaxDelayTicks--;
+                    else if (AppEnv.MaximizeEmulatorWindow(false))
+                    {
+                        _pendingAutoMax = false;
+                        Log("Emulator window maximized automatically.");
+                    }
+                }
+            }
+            else
+            {
+                _statusText.Text = "متوقف (Stopped)";
+                _statusText.Foreground = AppTheme.Brush(pal.StatusStoppedFg);
+                _statusDot.Fill = AppTheme.Brush(pal.StatusStoppedFg);
+                _statusBadge.Background = AppTheme.Brush(pal.StatusStoppedBg);
+                _startBtn.IsEnabled = _avdCombo.Items.Count > 0;
+                _stopBtn.IsEnabled = false;
+                _maxEmuBtn.IsEnabled = false;
+                _arabicNowBtn.IsEnabled = false;
+                _pendingAutoMax = false;
+            }
         }
 
         private void StartEmulator()
@@ -1117,6 +1354,7 @@ namespace AndroidOsX
                 };
                 Process.Start(psi);
                 _wipeChk.IsChecked = false;
+                _savedWipe = false;
                 UpdateStatusAsync();
             }
             catch (Exception ex)
@@ -1202,12 +1440,12 @@ namespace AndroidOsX
             string[] apks = GetApkFilesFromDrag(e);
             if (apks.Length > 0)
             {
-                _dropZone.BorderBrush = AppEnv.BrushHex("#238636");
+                _dropZone.BorderBrush = AppTheme.Brush("#238636");
                 e.Effects = DragDropEffects.Copy;
             }
             else
             {
-                _dropZone.BorderBrush = AppEnv.BrushHex("#DA3633");
+                _dropZone.BorderBrush = AppTheme.Brush("#DA3633");
                 e.Effects = DragDropEffects.None;
             }
             e.Handled = true;
@@ -1215,12 +1453,12 @@ namespace AndroidOsX
 
         private void OnDragLeaveApk(object sender, DragEventArgs e)
         {
-            _dropZone.BorderBrush = AppEnv.BrushHex("#30363D");
+            _dropZone.BorderBrush = AppTheme.Brush(AppTheme.Current.CardBorder);
         }
 
         private void OnDropApk(object sender, DragEventArgs e)
         {
-            _dropZone.BorderBrush = AppEnv.BrushHex("#30363D");
+            _dropZone.BorderBrush = AppTheme.Brush(AppTheme.Current.CardBorder);
             string[] apks = GetApkFilesFromDrag(e);
             if (apks.Length > 0) InstallApks(apks);
         }

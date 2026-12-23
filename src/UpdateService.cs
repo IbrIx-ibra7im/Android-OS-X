@@ -80,6 +80,17 @@ namespace AndroidOsX.Updater
             RaiseSettingsChanged();
         }
 
+        public static void SetLightMode(bool lightMode)
+        {
+            lock (_sync)
+            {
+                if (_state == null) _state = LoadSettingsInternal();
+                _state.LightMode = lightMode;
+                SaveSettingsInternal(_state);
+            }
+            RaiseSettingsChanged();
+        }
+
         public static void DismissVersion(string version)
         {
             lock (_sync)
@@ -116,10 +127,8 @@ namespace AndroidOsX.Updater
                     if (s != null)
                     {
                         if (s.ReleaseHistory == null) s.ReleaseHistory = new List<ReleaseHistoryEntry>();
-                        if (string.IsNullOrWhiteSpace(s.GithubOwner) && !string.IsNullOrWhiteSpace(UpdateConfig.DefaultGithubOwner))
-                            s.GithubOwner = UpdateConfig.DefaultGithubOwner;
-                        if (string.IsNullOrWhiteSpace(s.Repository) && !string.IsNullOrWhiteSpace(UpdateConfig.DefaultRepository))
-                            s.Repository = UpdateConfig.DefaultRepository;
+                        s.GithubOwner = UpdateConfig.DefaultGithubOwner;
+                        s.Repository = UpdateConfig.DefaultRepository;
                         return s;
                     }
                 }
@@ -268,7 +277,7 @@ namespace AndroidOsX.Updater
                     if (!isDraft && !isPre) return rel;
                 }
             }
-            throw new NoPublishedReleaseException("لا يوجد أي إصدار منشور ومستقر في المستودع حالياً.");
+            throw new NoPublishedReleaseException("لا يوجد أي إصدار منشور ومستقر حالياً.");
         }
 
         public static AppUpdateInfo CheckForUpdates(bool bypassCache)
@@ -288,7 +297,7 @@ namespace AndroidOsX.Updater
                 UpdateSettingsState st = State;
                 if (!UpdateConfig.IsValidRepo(st.GithubOwner, st.Repository))
                 {
-                    throw new InvalidOperationException("لم يتم إعداد مستودع GitHub بعد. يرجى إدخال اسم المالك والمستودع (owner/repo) في شاشة التحديثات.");
+                    throw new InvalidOperationException("إعدادات التحديث غير مكتملة.");
                 }
 
                 // Check 30-minute cache unless bypassed
@@ -425,7 +434,7 @@ namespace AndroidOsX.Updater
                 }
                 else
                 {
-                    throw new InvalidDataException("رابط ملف update.json غير موثوق (يجب أن يبدأ بـ https://github.com/).");
+                    throw new InvalidDataException("مصدر بيانات التحديث غير موثوق.");
                 }
             }
 
@@ -512,19 +521,19 @@ namespace AndroidOsX.Updater
 
             string winUrl = GetString(m, "windowsUrl");
             if (!string.IsNullOrEmpty(winUrl) && !IsValidGithubDownloadUrl(winUrl))
-                throw new InvalidDataException("رابط windowsUrl غير صالح (يجب أن يكون على https://github.com/.../releases/download/...).");
+                throw new InvalidDataException("رابط ملف التحديث غير صالح أو غير موثوق.");
 
             string winSha = GetString(m, "windowsSha256");
             if (!string.IsNullOrEmpty(winSha) && !IsValidSha256(winSha))
-                throw new InvalidDataException("بصمة windowsSha256 غير صالحة (المطلوب 64 حرفاً سداسياً عشرياً).");
+                throw new InvalidDataException("بصمة التحقق غير صالحة (المطلوب 64 حرفاً سداسياً عشرياً).");
 
             string apkUrl = GetString(m, "apkUrl");
             if (!string.IsNullOrEmpty(apkUrl) && !IsValidGithubDownloadUrl(apkUrl))
-                throw new InvalidDataException("رابط apkUrl غير صالح (يجب أن يكون على https://github.com/.../releases/download/...).");
+                throw new InvalidDataException("رابط حزمة التحديث غير صالح أو غير موثوق.");
 
             string apkSha = GetString(m, "sha256");
             if (!string.IsNullOrEmpty(apkSha) && !IsValidSha256(apkSha))
-                throw new InvalidDataException("بصمة sha256 غير صالحة (المطلوب 64 حرفاً سداسياً عشرياً).");
+                throw new InvalidDataException("بصمة التحقق غير صالحة (المطلوب 64 حرفاً سداسياً عشرياً).");
         }
 
         private static void ApplyManifest(AppUpdateInfo info, Dictionary<string, object> m)

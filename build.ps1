@@ -29,6 +29,7 @@ $exePath = Join-Path $OutDir "androidos_x.exe"
 $icoPath = Join-Path $root "assets\emulator-play.ico"
 
 $sources = @(
+    (Join-Path $root "src\AppTheme.cs"),
     (Join-Path $root "src\UpdateConfig.cs"),
     (Join-Path $root "src\UpdateModels.cs"),
     (Join-Path $root "src\UpdateService.cs"),

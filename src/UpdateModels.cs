@@ -147,6 +147,7 @@ namespace AndroidOsX.Updater
     public class UpdateSettingsState
     {
         public bool AutoCheckEnabled { get; set; }
+        public bool LightMode { get; set; }
         public string DismissedVersion { get; set; }
         public string LastCheckedAt { get; set; }
         public string CachedReleaseJson { get; set; }
@@ -158,6 +159,7 @@ namespace AndroidOsX.Updater
         public UpdateSettingsState()
         {
             AutoCheckEnabled = true;
+            LightMode = false;
             DismissedVersion = "";
             LastCheckedAt = "";
             CachedReleaseJson = "";

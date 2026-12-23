@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,10 +11,8 @@ namespace AndroidOsX.Updater
         private bool _isEnglish;
         private AppUpdateInfo _latestInfo;
         private string _statusText = "";
-        private string _statusColor = "#8B949E";
+        private string _statusColor = "";
 
-        private TextBox _ownerBox;
-        private TextBox _repoBox;
         private CheckBox _autoCheckBox;
         private Button _checkBtn;
         private Button _downloadBtn;
@@ -24,21 +21,17 @@ namespace AndroidOsX.Updater
         public UpdateScreen(Window owner)
         {
             Owner = owner;
-            Width = 520;
-            Height = 640;
-            MinWidth = 460;
-            MinHeight = 540;
+            Rect wa = SystemParameters.WorkArea;
+            Width = Math.Min(560, Math.Max(420, wa.Width * 0.45));
+            Height = Math.Min(640, Math.Max(460, wa.Height * 0.78));
+            MinWidth = 380;
+            MinHeight = 420;
+            MaxWidth = wa.Width * 0.95;
+            MaxHeight = wa.Height * 0.94;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            Background = BrushHex("#121417");
-            Foreground = BrushHex("#E6EDF3");
             FontFamily = new FontFamily("Segoe UI");
 
             RebuildUI();
-        }
-
-        private static SolidColorBrush BrushHex(string hex)
-        {
-            return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
         }
 
         private string T(string ar, string en)
@@ -46,22 +39,27 @@ namespace AndroidOsX.Updater
             return _isEnglish ? en : ar;
         }
 
-        private Button MakeBtn(string text, string bg, string fg, RoutedEventHandler click)
+        private Button MakeBtn(string text, string bg, string fg, string borderHex, RoutedEventHandler click)
         {
             Button btn = new Button
             {
                 Content = text,
-                Background = BrushHex(bg),
-                Foreground = BrushHex(fg),
+                Background = AppTheme.Brush(bg),
+                Foreground = AppTheme.Brush(fg),
+                BorderBrush = string.IsNullOrEmpty(borderHex) ? Brushes.Transparent : AppTheme.Brush(borderHex),
+                BorderThickness = string.IsNullOrEmpty(borderHex) ? new Thickness(0) : new Thickness(1),
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 12.5,
+                MinHeight = 38,
                 Padding = new Thickness(12, 8, 12, 8),
-                BorderThickness = new Thickness(0),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
             FrameworkElementFactory bf = new FrameworkElementFactory(typeof(Border));
+            bf.Name = "bd";
             bf.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            bf.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+            bf.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
             bf.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
             bf.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
             FrameworkElementFactory cf = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -76,10 +74,11 @@ namespace AndroidOsX.Updater
 
         private Border MakeCard()
         {
+            ThemePalette pal = AppTheme.Current;
             return new Border
             {
-                Background = BrushHex("#1B1F24"),
-                BorderBrush = BrushHex("#30363D"),
+                Background = AppTheme.Brush(pal.CardBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(14, 12, 14, 12),
@@ -89,13 +88,16 @@ namespace AndroidOsX.Updater
 
         private void RebuildUI()
         {
+            ThemePalette pal = AppTheme.Current;
+            Background = AppTheme.Brush(pal.WindowBg);
+            Foreground = AppTheme.Brush(pal.TextPrimary);
             FlowDirection = _isEnglish ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
             Title = T("إدارة التحديثات - " + UpdateConfig.AppName, "Updates Manager - " + UpdateConfig.AppName);
 
             ScrollViewer scroller = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Background = BrushHex("#121417")
+                Background = AppTheme.Brush(pal.WindowBg)
             };
             _contentRoot = new StackPanel { Margin = new Thickness(18) };
 
@@ -110,22 +112,23 @@ namespace AndroidOsX.Updater
                 Text = T("إدارة التحديثات", "Software Updates"),
                 FontSize = 20,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White
+                Foreground = AppTheme.Brush(pal.TextPrimary)
             });
             titleStack.Children.Add(new TextBlock
             {
-                Text = T("تحديثات GitHub الآمنة مع التحقق من بصمة SHA-256", "Secure GitHub Releases with SHA-256 verification"),
+                Text = T("فحص وتنزيل التحديثات الآمنة مع التحقق من بصمة SHA-256", "Secure updates with SHA-256 verification"),
                 FontSize = 11.5,
-                Foreground = BrushHex("#8B949E")
+                Foreground = AppTheme.Brush(pal.TextMuted)
             });
             hdr.Children.Add(titleStack);
 
-            Button langBtn = MakeBtn(_isEnglish ? "عربي" : "EN", "#21262D", "#E6EDF3", delegate
+            Button langBtn = MakeBtn(_isEnglish ? "عربي" : "EN", pal.NeutralBtnBg, pal.NeutralBtnFg, pal.NeutralBtnBorder, delegate
             {
                 _isEnglish = !_isEnglish;
                 RebuildUI();
             });
             langBtn.Padding = new Thickness(12, 6, 12, 6);
+            langBtn.MinHeight = 32;
             Grid.SetColumn(langBtn, 1);
             hdr.Children.Add(langBtn);
             _contentRoot.Children.Add(hdr);
@@ -146,13 +149,14 @@ namespace AndroidOsX.Updater
                 ? ("v" + _latestInfo.Version + (_latestInfo.VersionCode > 0 ? " (build " + _latestInfo.VersionCode + ")" : ""))
                 : "—";
             string curStatus = string.IsNullOrEmpty(_statusText)
-                ? (UpdateService.IsConfigured() ? T("جاهز للفحص", "Ready to check") : T("يرجى إعداد مستودع GitHub أدناه", "Please configure GitHub repository below"))
+                ? T("جاهز للفحص", "Ready to check")
                 : _statusText;
+            string stColor = string.IsNullOrEmpty(_statusColor) ? pal.TextMuted : _statusColor;
 
-            AddRow(vGrid, 0, T("الإصدار الحالي:", "Current Version:"), "\u200ev" + UpdateConfig.CurrentVersion + " (build " + UpdateConfig.CurrentVersionCode + ")\u200e", "#E6EDF3", false);
-            AddRow(vGrid, 1, T("أحدث إصدار:", "Latest Release:"), _latestInfo != null ? ("\u200e" + latestText + "\u200e") : latestText, "#7EE787", false);
-            AddRow(vGrid, 2, T("آخر فحص:", "Last Checked:"), lastChecked, "#8B949E", false);
-            AddRow(vGrid, 3, T("الحالة:", "Status:"), curStatus, _statusColor, false);
+            AddRow(vGrid, 0, T("الإصدار الحالي:", "Current Version:"), "\u200ev" + UpdateConfig.CurrentVersion + " (build " + UpdateConfig.CurrentVersionCode + ")\u200e", pal.TextPrimary);
+            AddRow(vGrid, 1, T("أحدث إصدار:", "Latest Release:"), _latestInfo != null ? ("\u200e" + latestText + "\u200e") : latestText, pal.AccentGreen);
+            AddRow(vGrid, 2, T("آخر فحص:", "Last Checked:"), lastChecked, pal.TextMuted);
+            AddRow(vGrid, 3, T("الحالة:", "Status:"), curStatus, stColor);
 
             vCard.Child = vGrid;
             _contentRoot.Children.Add(vCard);
@@ -163,11 +167,11 @@ namespace AndroidOsX.Updater
             actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _checkBtn = MakeBtn(T("🔍  فحص التحديثات الآن", "🔍  Check Now"), "#1F6FEB", "#FFFFFF", delegate { CheckNow(); });
+            _checkBtn = MakeBtn(T("🔍  فحص التحديثات الآن", "🔍  Check Now"), "#1F6FEB", "#FFFFFF", null, delegate { CheckNow(); });
             Grid.SetColumn(_checkBtn, 0);
             actions.Children.Add(_checkBtn);
 
-            _downloadBtn = MakeBtn(T("⬇  تحميل التحديث", "⬇  Download Update"), "#238636", "#FFFFFF", delegate
+            _downloadBtn = MakeBtn(T("⬇  تحميل التحديث", "⬇  Download Update"), "#238636", "#FFFFFF", null, delegate
             {
                 if (_latestInfo != null && _latestInfo.HasUpdate)
                 {
@@ -191,7 +195,7 @@ namespace AndroidOsX.Updater
                     Text = T("تفاصيل الإصدار: ", "Release Details: ") + _latestInfo.Title,
                     FontSize = 13,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = BrushHex("#58A6FF"),
+                    Foreground = AppTheme.Brush(pal.AccentBlue),
                     Margin = new Thickness(0, 0, 0, 6)
                 });
                 if (!string.IsNullOrEmpty(_latestInfo.PublishedAt))
@@ -201,7 +205,7 @@ namespace AndroidOsX.Updater
                         Text = T("تاريخ النشر: ", "Published: ") + FormatIsoDate(_latestInfo.PublishedAt) +
                                (_latestInfo.FileSizeBytes > 0 ? "  ·  " + (_isEnglish ? DownloadProgress.FormatBytesEn(_latestInfo.FileSizeBytes) : DownloadProgress.FormatBytesAr(_latestInfo.FileSizeBytes)) : ""),
                         FontSize = 11.5,
-                        Foreground = BrushHex("#8B949E"),
+                        Foreground = AppTheme.Brush(pal.TextMuted),
                         Margin = new Thickness(0, 0, 0, 6)
                     });
                 }
@@ -211,7 +215,7 @@ namespace AndroidOsX.Updater
                     {
                         Text = _latestInfo.Description,
                         FontSize = 12,
-                        Foreground = BrushHex("#C9D1D9"),
+                        Foreground = AppTheme.Brush(pal.TextSecondary),
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(0, 0, 0, 6)
                     });
@@ -222,7 +226,7 @@ namespace AndroidOsX.Updater
                     {
                         Text = "• " + n,
                         FontSize = 12,
-                        Foreground = BrushHex("#C9D1D9"),
+                        Foreground = AppTheme.Brush(pal.TextSecondary),
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(0, 1, 0, 2)
                     });
@@ -231,84 +235,24 @@ namespace AndroidOsX.Updater
                 _contentRoot.Children.Add(rCard);
             }
 
-            // GitHub Repository Configuration & Auto-check Card
+            // General Update Preferences Card (NO repository settings, NO GitHub name, NO external navigation)
             Border cfgCard = MakeCard();
             StackPanel cs = new StackPanel();
             cs.Children.Add(new TextBlock
             {
-                Text = T("إعدادات مستودع GitHub", "GitHub Repository Settings"),
+                Text = T("إعدادات التحديثات", "Update Preferences"),
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = BrushHex("#58A6FF"),
+                Foreground = AppTheme.Brush(pal.AccentBlue),
                 Margin = new Thickness(0, 0, 0, 8)
             });
-
-            Grid repoGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            repoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            repoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            repoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            repoGrid.RowDefinitions.Add(new RowDefinition());
-            repoGrid.RowDefinitions.Add(new RowDefinition());
-
-            TextBlock ownerLbl = new TextBlock { Text = T("المالك (Owner):", "Owner:"), FontSize = 11.5, Foreground = BrushHex("#8B949E"), Margin = new Thickness(0, 0, 0, 3) };
-            TextBlock repoLbl = new TextBlock { Text = T("المستودع (Repository):", "Repository:"), FontSize = 11.5, Foreground = BrushHex("#8B949E"), Margin = new Thickness(0, 0, 0, 3) };
-            Grid.SetRow(ownerLbl, 0); Grid.SetColumn(ownerLbl, 0);
-            Grid.SetRow(repoLbl, 0); Grid.SetColumn(repoLbl, 2);
-
-            _ownerBox = MakeTextBox(st.GithubOwner);
-            _repoBox = MakeTextBox(st.Repository);
-            Grid.SetRow(_ownerBox, 1); Grid.SetColumn(_ownerBox, 0);
-            Grid.SetRow(_repoBox, 1); Grid.SetColumn(_repoBox, 2);
-
-            repoGrid.Children.Add(ownerLbl);
-            repoGrid.Children.Add(repoLbl);
-            repoGrid.Children.Add(_ownerBox);
-            repoGrid.Children.Add(_repoBox);
-            cs.Children.Add(repoGrid);
-
-            Grid cfgBtns = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            cfgBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            cfgBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            cfgBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            Button saveRepoBtn = MakeBtn(T("حفظ المستودع", "Save Repository"), "#238636", "#FFFFFF", delegate
-            {
-                string o = _ownerBox.Text.Trim();
-                string r = _repoBox.Text.Trim();
-                if (!UpdateConfig.IsValidRepo(o, r))
-                {
-                    MessageBox.Show(this, T("يرجى إدخال اسم المالك والمستودع بشكل صحيح (بدون مسافات أو /).", "Please enter a valid GitHub owner and repository name."), Title, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                UpdateService.SaveRepository(o, r);
-                _statusText = T("تم حفظ المستودع بنجاح: ", "Repository saved: ") + o + "/" + r;
-                _statusColor = "#7EE787";
-                RebuildUI();
-            });
-            Grid.SetColumn(saveRepoBtn, 0);
-            cfgBtns.Children.Add(saveRepoBtn);
-
-            Button openRepoBtn = MakeBtn(T("فتح صفحة الإصدارات", "Open Releases Page"), "#30363D", "#E6EDF3", delegate
-            {
-                string o = _ownerBox.Text.Trim();
-                string r = _repoBox.Text.Trim();
-                if (!UpdateConfig.IsValidRepo(o, r)) return;
-                try
-                {
-                    Process.Start(new ProcessStartInfo(UpdateConfig.GetReleasesUrl(o, r)) { UseShellExecute = true });
-                }
-                catch { }
-            });
-            Grid.SetColumn(openRepoBtn, 2);
-            cfgBtns.Children.Add(openRepoBtn);
-            cs.Children.Add(cfgBtns);
 
             _autoCheckBox = new CheckBox
             {
                 Content = T("فحص التحديثات تلقائياً عند فتح التطبيق", "Check for updates automatically on startup"),
                 IsChecked = st.AutoCheckEnabled,
-                Foreground = BrushHex("#C9D1D9"),
-                FontSize = 12
+                Foreground = AppTheme.Brush(pal.TextSecondary),
+                FontSize = 12.5
             };
             _autoCheckBox.Checked += delegate { UpdateService.SetAutoCheck(true); };
             _autoCheckBox.Unchecked += delegate { UpdateService.SetAutoCheck(false); };
@@ -325,7 +269,7 @@ namespace AndroidOsX.Updater
                 Text = T("سجل الإصدارات الأخيرة", "Recent Release History"),
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = BrushHex("#58A6FF"),
+                Foreground = AppTheme.Brush(pal.AccentBlue),
                 Margin = new Thickness(0, 0, 0, 6)
             });
 
@@ -335,7 +279,7 @@ namespace AndroidOsX.Updater
                 {
                     Text = T("لا يوجد سجل بعد.", "No history recorded yet."),
                     FontSize = 12,
-                    Foreground = BrushHex("#8B949E")
+                    Foreground = AppTheme.Brush(pal.TextMuted)
                 });
             }
             else
@@ -349,13 +293,15 @@ namespace AndroidOsX.Updater
                     {
                         Text = "v" + e.Version + "  —  " + (string.IsNullOrEmpty(e.Title) ? "" : e.Title),
                         FontSize = 12,
-                        Foreground = BrushHex("#E6EDF3")
+                        Foreground = AppTheme.Brush(pal.TextPrimary),
+                        TextTrimming = TextTrimming.CharacterEllipsis
                     };
                     TextBlock dateTxt = new TextBlock
                     {
                         Text = e.RecordedAt ?? "",
                         FontSize = 11,
-                        Foreground = BrushHex("#8B949E")
+                        Foreground = AppTheme.Brush(pal.TextMuted),
+                        Margin = new Thickness(8, 0, 0, 0)
                     };
                     Grid.SetColumn(dateTxt, 1);
                     row.Children.Add(nameTxt);
@@ -367,7 +313,7 @@ namespace AndroidOsX.Updater
             _contentRoot.Children.Add(hCard);
 
             // Close button
-            Button closeBtn = MakeBtn(T("إغلاق", "Close"), "#30363D", "#FFFFFF", delegate { Close(); });
+            Button closeBtn = MakeBtn(T("إغلاق", "Close"), pal.NeutralBtnBg, pal.NeutralBtnFg, pal.NeutralBtnBorder, delegate { Close(); });
             closeBtn.HorizontalAlignment = HorizontalAlignment.Left;
             closeBtn.Padding = new Thickness(24, 8, 24, 8);
             _contentRoot.Children.Add(closeBtn);
@@ -376,45 +322,25 @@ namespace AndroidOsX.Updater
             Content = scroller;
         }
 
-        private TextBox MakeTextBox(string val)
+        private void AddRow(Grid grid, int row, string key, string val, string valColor)
         {
-            return new TextBox
-            {
-                Text = val ?? "",
-                Background = BrushHex("#0D1117"),
-                Foreground = BrushHex("#E6EDF3"),
-                BorderBrush = BrushHex("#30363D"),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 5, 8, 5),
-                FontSize = 12.5,
-                FlowDirection = FlowDirection.LeftToRight
-            };
-        }
-
-        private void AddRow(Grid grid, int row, string key, string val, string valColor, bool ltrVal)
-        {
+            ThemePalette pal = AppTheme.Current;
             TextBlock k = new TextBlock
             {
                 Text = key,
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = BrushHex("#8B949E"),
+                Foreground = AppTheme.Brush(pal.TextMuted),
                 Margin = new Thickness(0, 3, 12, 3)
             };
             TextBlock v = new TextBlock
             {
                 Text = val,
                 FontSize = 12,
-                Foreground = BrushHex(valColor),
+                Foreground = AppTheme.Brush(valColor),
                 Margin = new Thickness(0, 3, 0, 3),
                 TextWrapping = TextWrapping.Wrap
             };
-            if (ltrVal)
-            {
-                v.FlowDirection = FlowDirection.LeftToRight;
-                v.HorizontalAlignment = _isEnglish ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-                v.TextAlignment = _isEnglish ? TextAlignment.Left : TextAlignment.Right;
-            }
             Grid.SetRow(k, row); Grid.SetColumn(k, 0);
             Grid.SetRow(v, row); Grid.SetColumn(v, 1);
             grid.Children.Add(k);
@@ -433,8 +359,9 @@ namespace AndroidOsX.Updater
 
         private void CheckNow()
         {
-            _statusText = T("جاري الفحص من GitHub...", "Checking GitHub Releases...");
-            _statusColor = "#58A6FF";
+            ThemePalette pal = AppTheme.Current;
+            _statusText = T("جاري البحث عن تحديثات...", "Checking for updates...");
+            _statusColor = pal.AccentBlue;
             _checkBtn.IsEnabled = false;
             RebuildUI();
 
@@ -445,18 +372,19 @@ namespace AndroidOsX.Updater
                     AppUpdateInfo info = UpdateService.CheckForUpdates(true);
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        ThemePalette p = AppTheme.Current;
                         _latestInfo = info;
                         if (info.HasUpdate)
                         {
                             _statusText = info.IsMandatory
                                 ? T("يتوفر تحديث إلزامي: v", "Mandatory update available: v") + info.Version
                                 : T("يتوفر تحديث جديد: v", "Update available: v") + info.Version;
-                            _statusColor = info.IsMandatory ? "#F0883E" : "#7EE787";
+                            _statusColor = info.IsMandatory ? p.AccentOrange : p.AccentGreen;
                         }
                         else
                         {
                             _statusText = T("أنت تستخدم أحدث إصدار!", "You are up to date!");
-                            _statusColor = "#7EE787";
+                            _statusColor = p.AccentGreen;
                         }
                         RebuildUI();
                     }));
@@ -465,8 +393,9 @@ namespace AndroidOsX.Updater
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        ThemePalette p = AppTheme.Current;
                         _statusText = ex.Message;
-                        _statusColor = "#F85149";
+                        _statusColor = p.AccentRed;
                         RebuildUI();
                     }));
                 }

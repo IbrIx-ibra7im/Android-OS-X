@@ -34,16 +34,20 @@ namespace AndroidOsX.Updater
             _downloader.StatusChanged += OnDownloaderStatusChanged;
             _downloader.ProgressChanged += OnDownloaderProgressChanged;
 
+            ThemePalette pal = AppTheme.Current;
+            Rect wa = SystemParameters.WorkArea;
+
             Owner = owner;
             Title = "تحديث جديد - " + UpdateConfig.AppName;
-            Width = 460;
+            Width = Math.Min(480, Math.Max(360, wa.Width * 0.90));
+            MaxHeight = wa.Height * 0.90;
             SizeToContent = SizeToContent.Height;
             MinHeight = 320;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.NoResize;
             FlowDirection = FlowDirection.RightToLeft;
-            Background = BrushHex("#121417");
-            Foreground = BrushHex("#E6EDF3");
+            Background = AppTheme.Brush(pal.WindowBg);
+            Foreground = AppTheme.Brush(pal.TextPrimary);
             FontFamily = new FontFamily("Segoe UI");
 
             Closing += OnWindowClosing;
@@ -52,30 +56,31 @@ namespace AndroidOsX.Updater
             RenderState();
         }
 
-        private static SolidColorBrush BrushHex(string hex)
-        {
-            return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
-        }
-
         private void BuildShell()
         {
+            ThemePalette pal = AppTheme.Current;
+            ScrollViewer sv = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = AppTheme.Brush(pal.WindowBg)
+            };
+
             Border outer = new Border
             {
                 Padding = new Thickness(20),
-                Background = BrushHex("#121417")
+                Background = AppTheme.Brush(pal.WindowBg)
             };
 
             StackPanel root = new StackPanel();
 
-            // Circular animated badge icon
             _iconScale = new ScaleTransform(1.0, 1.0);
             _iconCircle = new Border
             {
                 Width = 64,
                 Height = 64,
                 CornerRadius = new CornerRadius(32),
-                Background = BrushHex("#182B44"),
-                BorderBrush = BrushHex("#58A6FF"),
+                Background = AppTheme.Brush(pal.InfoBadgeBg),
+                BorderBrush = AppTheme.Brush(pal.AccentBlue),
                 BorderThickness = new Thickness(2),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 12),
@@ -87,7 +92,7 @@ namespace AndroidOsX.Updater
                 Text = "↓",
                 FontSize = 28,
                 FontWeight = FontWeights.Bold,
-                Foreground = BrushHex("#58A6FF"),
+                Foreground = AppTheme.Brush(pal.AccentBlue),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -98,7 +103,8 @@ namespace AndroidOsX.Updater
             root.Children.Add(_bodyHost);
 
             outer.Child = root;
-            Content = outer;
+            sv.Content = outer;
+            Content = sv;
         }
 
         private void SetPulse(bool active)
@@ -124,29 +130,33 @@ namespace AndroidOsX.Updater
 
         private void SetBadgeStyle(string bg, string border, string fg, string glyph, bool pulse)
         {
-            _iconCircle.Background = BrushHex(bg);
-            _iconCircle.BorderBrush = BrushHex(border);
-            _iconGlyph.Foreground = BrushHex(fg);
+            _iconCircle.Background = AppTheme.Brush(bg);
+            _iconCircle.BorderBrush = AppTheme.Brush(border);
+            _iconGlyph.Foreground = AppTheme.Brush(fg);
             _iconGlyph.Text = glyph;
             SetPulse(pulse);
         }
 
-        private Button MakeButton(string text, string bg, string fg, RoutedEventHandler onClick)
+        private Button MakeButton(string text, string bg, string fg, string borderHex, RoutedEventHandler onClick)
         {
             Button btn = new Button
             {
                 Content = text,
-                Background = BrushHex(bg),
-                Foreground = BrushHex(fg),
+                Background = AppTheme.Brush(bg),
+                Foreground = AppTheme.Brush(fg),
+                BorderBrush = string.IsNullOrEmpty(borderHex) ? Brushes.Transparent : AppTheme.Brush(borderHex),
+                BorderThickness = string.IsNullOrEmpty(borderHex) ? new Thickness(0) : new Thickness(1),
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 13,
+                MinHeight = 38,
                 Padding = new Thickness(14, 9, 14, 9),
-                BorderThickness = new Thickness(0),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
             FrameworkElementFactory borderFactory = new FrameworkElementFactory(typeof(Border));
             borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+            borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
             borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
             borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
             FrameworkElementFactory contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -161,35 +171,36 @@ namespace AndroidOsX.Updater
 
         private void RenderState()
         {
+            ThemePalette pal = AppTheme.Current;
             switch (_status)
             {
                 case UpdateStatus.UpdateAvailable:
                 case UpdateStatus.Cancelled:
-                    SetBadgeStyle("#182B44", "#58A6FF", "#58A6FF", "↓", false);
+                    SetBadgeStyle(pal.InfoBadgeBg, pal.AccentBlue, pal.AccentBlue, "↓", false);
                     _bodyHost.Content = BuildOverviewView();
                     break;
                 case UpdateStatus.Downloading:
-                    SetBadgeStyle("#182B44", "#58A6FF", "#58A6FF", "⬇", true);
+                    SetBadgeStyle(pal.InfoBadgeBg, pal.AccentBlue, pal.AccentBlue, "⬇", true);
                     _bodyHost.Content = BuildDownloadingView();
                     break;
                 case UpdateStatus.Verifying:
-                    SetBadgeStyle("#2A2240", "#D2A8FF", "#D2A8FF", "🛡", true);
+                    SetBadgeStyle(pal.VerifyBadgeBg, pal.AccentPurple, pal.AccentPurple, "🛡", true);
                     _bodyHost.Content = BuildVerifyingView();
                     break;
                 case UpdateStatus.ReadyToInstall:
-                    SetBadgeStyle("#112B1C", "#238636", "#7EE787", "✓", false);
+                    SetBadgeStyle(pal.SuccessCardBg, "#238636", pal.AccentGreen, "✓", false);
                     _bodyHost.Content = BuildReadyToInstallView();
                     break;
                 case UpdateStatus.Installing:
-                    SetBadgeStyle("#182B44", "#58A6FF", "#58A6FF", "⚙", true);
-                    _bodyHost.Content = BuildSimpleMessageView("جاري تثبيت التحديث...", "سيتم إعادة تشغيل التطبيق تلقائياً خلال لحظات.", "#58A6FF");
+                    SetBadgeStyle(pal.InfoBadgeBg, pal.AccentBlue, pal.AccentBlue, "⚙", true);
+                    _bodyHost.Content = BuildSimpleMessageView("جاري تثبيت التحديث...", "سيتم إعادة تشغيل التطبيق تلقائياً خلال لحظات.", pal.AccentBlue);
                     break;
                 case UpdateStatus.Completed:
-                    SetBadgeStyle("#112B1C", "#238636", "#7EE787", "✓", false);
+                    SetBadgeStyle(pal.SuccessCardBg, "#238636", pal.AccentGreen, "✓", false);
                     _bodyHost.Content = BuildCompletedView();
                     break;
                 case UpdateStatus.Error:
-                    SetBadgeStyle("#331819", "#DA3633", "#F85149", "!", false);
+                    SetBadgeStyle(pal.ErrorCardBg, pal.ErrorCardBorder, pal.AccentRed, "!", false);
                     _bodyHost.Content = BuildErrorView();
                     break;
                 default:
@@ -200,18 +211,18 @@ namespace AndroidOsX.Updater
 
         private UIElement BuildOverviewView()
         {
+            ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
             sp.Children.Add(new TextBlock
             {
                 Text = string.IsNullOrWhiteSpace(_info.Title) ? "يتوفر تحديث جديد" : _info.Title,
                 FontSize = 18,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap
             });
 
-            // Version compare + size badge
             StackPanel badges = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -220,8 +231,8 @@ namespace AndroidOsX.Updater
             };
             Border verBadge = new Border
             {
-                Background = BrushHex("#1B1F24"),
-                BorderBrush = BrushHex("#30363D"),
+                Background = AppTheme.Brush(pal.CardBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(10, 4, 10, 4),
@@ -233,7 +244,7 @@ namespace AndroidOsX.Updater
                 FlowDirection = FlowDirection.LeftToRight,
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = BrushHex("#7EE787")
+                Foreground = AppTheme.Brush(pal.AccentGreen)
             };
             badges.Children.Add(verBadge);
 
@@ -241,8 +252,8 @@ namespace AndroidOsX.Updater
             {
                 Border szBadge = new Border
                 {
-                    Background = BrushHex("#1B1F24"),
-                    BorderBrush = BrushHex("#30363D"),
+                    Background = AppTheme.Brush(pal.CardBg),
+                    BorderBrush = AppTheme.Brush(pal.CardBorder),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(12),
                     Padding = new Thickness(10, 4, 10, 4),
@@ -252,7 +263,7 @@ namespace AndroidOsX.Updater
                 {
                     Text = DownloadProgress.FormatBytesAr(_info.FileSizeBytes),
                     FontSize = 12,
-                    Foreground = BrushHex("#8B949E")
+                    Foreground = AppTheme.Brush(pal.TextMuted)
                 };
                 badges.Children.Add(szBadge);
             }
@@ -262,8 +273,8 @@ namespace AndroidOsX.Updater
             {
                 Border warn = new Border
                 {
-                    Background = BrushHex("#2D1A12"),
-                    BorderBrush = BrushHex("#F0883E"),
+                    Background = AppTheme.Brush(pal.WarnCardBg),
+                    BorderBrush = AppTheme.Brush(pal.WarnCardBorder),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(8),
                     Padding = new Thickness(10, 7, 10, 7),
@@ -273,7 +284,7 @@ namespace AndroidOsX.Updater
                 {
                     Text = "⚠ هذا التحديث إلزامي ويجب تثبيته لمتابعة استخدام التطبيق.",
                     FontSize = 12,
-                    Foreground = BrushHex("#F0883E"),
+                    Foreground = AppTheme.Brush(pal.AccentOrange),
                     TextWrapping = TextWrapping.Wrap
                 };
                 sp.Children.Add(warn);
@@ -283,8 +294,8 @@ namespace AndroidOsX.Updater
             {
                 Border note = new Border
                 {
-                    Background = BrushHex("#1B1F24"),
-                    BorderBrush = BrushHex("#30363D"),
+                    Background = AppTheme.Brush(pal.CardBg),
+                    BorderBrush = AppTheme.Brush(pal.CardBorder),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(8),
                     Padding = new Thickness(10, 6, 10, 6),
@@ -294,17 +305,16 @@ namespace AndroidOsX.Updater
                 {
                     Text = _statusMessage,
                     FontSize = 11.5,
-                    Foreground = BrushHex("#8B949E"),
+                    Foreground = AppTheme.Brush(pal.TextMuted),
                     TextWrapping = TextWrapping.Wrap
                 };
                 sp.Children.Add(note);
             }
 
-            // Release notes card
             Border notesCard = new Border
             {
-                Background = BrushHex("#1B1F24"),
-                BorderBrush = BrushHex("#30363D"),
+                Background = AppTheme.Brush(pal.CardBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(12, 10, 12, 10),
@@ -316,7 +326,7 @@ namespace AndroidOsX.Updater
                 Text = "ما الجديد في هذا الإصدار:",
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = BrushHex("#58A6FF"),
+                Foreground = AppTheme.Brush(pal.AccentBlue),
                 Margin = new Thickness(0, 0, 0, 6)
             });
 
@@ -326,7 +336,7 @@ namespace AndroidOsX.Updater
                 {
                     Text = _info.Description,
                     FontSize = 12,
-                    Foreground = BrushHex("#C9D1D9"),
+                    Foreground = AppTheme.Brush(pal.TextSecondary),
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 6)
                 });
@@ -346,7 +356,7 @@ namespace AndroidOsX.Updater
                     {
                         Text = "• " + line,
                         FontSize = 12,
-                        Foreground = BrushHex("#C9D1D9"),
+                        Foreground = AppTheme.Brush(pal.TextSecondary),
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(0, 1, 0, 2)
                     });
@@ -358,7 +368,7 @@ namespace AndroidOsX.Updater
                 {
                     Text = "• تحسينات عامة وإصلاحات في الأداء والاستقرار.",
                     FontSize = 12,
-                    Foreground = BrushHex("#8B949E")
+                    Foreground = AppTheme.Brush(pal.TextMuted)
                 });
             }
             sv.Content = listPanel;
@@ -374,13 +384,13 @@ namespace AndroidOsX.Updater
                 btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
             }
 
-            Button dlBtn = MakeButton("تنزيل التحديث الآن", "#238636", "#FFFFFF", delegate { StartDownload(); });
+            Button dlBtn = MakeButton("تنزيل التحديث الآن", "#238636", "#FFFFFF", null, delegate { StartDownload(); });
             Grid.SetColumn(dlBtn, 0);
             btns.Children.Add(dlBtn);
 
             if (!_info.IsMandatory)
             {
-                Button laterBtn = MakeButton("تذكيري لاحقاً", "#30363D", "#E6EDF3", delegate
+                Button laterBtn = MakeButton("تذكيري لاحقاً", pal.NeutralBtnBg, pal.NeutralBtnFg, pal.NeutralBtnBorder, delegate
                 {
                     UpdateService.DismissVersion(_info.Version);
                     _allowClose = true;
@@ -396,13 +406,14 @@ namespace AndroidOsX.Updater
 
         private UIElement BuildDownloadingView()
         {
+            ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
             _progressStatusText = new TextBlock
             {
                 Text = string.IsNullOrEmpty(_statusMessage) ? "جاري تنزيل التحديث..." : _statusMessage,
                 FontSize = 16,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 12)
             };
@@ -413,8 +424,8 @@ namespace AndroidOsX.Updater
                 Minimum = 0,
                 Maximum = 100,
                 Height = 12,
-                Foreground = BrushHex("#238636"),
-                Background = BrushHex("#21262D"),
+                Foreground = AppTheme.Brush("#238636"),
+                Background = AppTheme.Brush(pal.StatusStoppedBg),
                 BorderThickness = new Thickness(0),
                 Margin = new Thickness(0, 0, 0, 8)
             };
@@ -426,10 +437,10 @@ namespace AndroidOsX.Updater
             stats.RowDefinitions.Add(new RowDefinition());
             stats.RowDefinitions.Add(new RowDefinition());
 
-            _progressPctText = new TextBlock { Text = "0%", FontSize = 13, FontWeight = FontWeights.Bold, Foreground = BrushHex("#7EE787") };
-            _progressSizeText = new TextBlock { Text = "0 / ...", FontSize = 12, Foreground = BrushHex("#8B949E"), HorizontalAlignment = HorizontalAlignment.Left };
-            _progressSpeedText = new TextBlock { Text = "السرعة: ...", FontSize = 12, Foreground = BrushHex("#8B949E"), Margin = new Thickness(0, 4, 0, 0) };
-            _progressEtaText = new TextBlock { Text = "المتبقي: ...", FontSize = 12, Foreground = BrushHex("#8B949E"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
+            _progressPctText = new TextBlock { Text = "0%", FontSize = 13, FontWeight = FontWeights.Bold, Foreground = AppTheme.Brush(pal.AccentGreen) };
+            _progressSizeText = new TextBlock { Text = "0 / ...", FontSize = 12, Foreground = AppTheme.Brush(pal.TextMuted), HorizontalAlignment = HorizontalAlignment.Left };
+            _progressSpeedText = new TextBlock { Text = "السرعة: ...", FontSize = 12, Foreground = AppTheme.Brush(pal.TextMuted), Margin = new Thickness(0, 4, 0, 0) };
+            _progressEtaText = new TextBlock { Text = "المتبقي: ...", FontSize = 12, Foreground = AppTheme.Brush(pal.TextMuted), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
 
             Grid.SetRow(_progressPctText, 0); Grid.SetColumn(_progressPctText, 0);
             Grid.SetRow(_progressSizeText, 0); Grid.SetColumn(_progressSizeText, 1);
@@ -442,7 +453,7 @@ namespace AndroidOsX.Updater
             stats.Children.Add(_progressEtaText);
             sp.Children.Add(stats);
 
-            Button cancelBtn = MakeButton("إلغاء التنزيل (حفظ للاستكمال)", "#30363D", "#E6EDF3", delegate
+            Button cancelBtn = MakeButton("إلغاء التنزيل (حفظ للاستكمال)", pal.NeutralBtnBg, pal.NeutralBtnFg, pal.NeutralBtnBorder, delegate
             {
                 _downloader.Cancel();
             });
@@ -452,13 +463,14 @@ namespace AndroidOsX.Updater
 
         private UIElement BuildVerifyingView()
         {
+            ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
             sp.Children.Add(new TextBlock
             {
                 Text = "جاري التحقق من الأمان والسلامة...",
                 FontSize = 16,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 8)
             });
@@ -466,7 +478,7 @@ namespace AndroidOsX.Updater
             {
                 Text = "يتم الآن فحص بصمة SHA-256 وحجم الملف للتأكد من مطابقته للإصدار الرسمي.",
                 FontSize = 12,
-                Foreground = BrushHex("#8B949E"),
+                Foreground = AppTheme.Brush(pal.TextMuted),
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 14)
@@ -475,8 +487,8 @@ namespace AndroidOsX.Updater
             {
                 IsIndeterminate = true,
                 Height = 8,
-                Foreground = BrushHex("#D2A8FF"),
-                Background = BrushHex("#21262D"),
+                Foreground = AppTheme.Brush(pal.AccentPurple),
+                Background = AppTheme.Brush(pal.StatusStoppedBg),
                 BorderThickness = new Thickness(0)
             });
             return sp;
@@ -484,21 +496,22 @@ namespace AndroidOsX.Updater
 
         private UIElement BuildReadyToInstallView()
         {
+            ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
             sp.Children.Add(new TextBlock
             {
                 Text = "التحديث جاهز للتثبيت!",
                 FontSize = 18,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 10)
             });
 
             Border safeCard = new Border
             {
-                Background = BrushHex("#112419"),
-                BorderBrush = BrushHex("#25D366"),
+                Background = AppTheme.Brush(pal.SuccessCardBg),
+                BorderBrush = AppTheme.Brush(pal.SuccessCardBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(12, 10, 12, 10),
@@ -508,7 +521,7 @@ namespace AndroidOsX.Updater
             {
                 Text = "🛡 تم التحقق من بصمة SHA-256 وسلامة الملف بنجاح.\nسيُغلق التطبيق ويُثبّت الإصدار الجديد (v" + _info.Version + ") بأمان.",
                 FontSize = 12,
-                Foreground = BrushHex("#7EE787"),
+                Foreground = AppTheme.Brush(pal.SuccessText),
                 TextWrapping = TextWrapping.Wrap
             };
             sp.Children.Add(safeCard);
@@ -521,7 +534,7 @@ namespace AndroidOsX.Updater
                 btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
             }
 
-            Button installBtn = MakeButton("تثبيت وإعادة التشغيل", "#238636", "#FFFFFF", delegate
+            Button installBtn = MakeButton("تثبيت وإعادة التشغيل", "#238636", "#FFFFFF", null, delegate
             {
                 _status = UpdateStatus.Installing;
                 RenderState();
@@ -547,7 +560,7 @@ namespace AndroidOsX.Updater
 
             if (!_info.IsMandatory)
             {
-                Button laterBtn = MakeButton("تثبيت لاحقاً", "#30363D", "#E6EDF3", delegate
+                Button laterBtn = MakeButton("تثبيت لاحقاً", pal.NeutralBtnBg, pal.NeutralBtnFg, pal.NeutralBtnBorder, delegate
                 {
                     _allowClose = true;
                     Close();
@@ -561,13 +574,14 @@ namespace AndroidOsX.Updater
 
         private UIElement BuildSimpleMessageView(string title, string sub, string colorHex)
         {
+            ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
             sp.Children.Add(new TextBlock
             {
                 Text = title,
                 FontSize = 16,
                 FontWeight = FontWeights.Bold,
-                Foreground = BrushHex(colorHex),
+                Foreground = AppTheme.Brush(colorHex),
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 8)
             });
@@ -575,7 +589,7 @@ namespace AndroidOsX.Updater
             {
                 Text = sub,
                 FontSize = 12,
-                Foreground = BrushHex("#8B949E"),
+                Foreground = AppTheme.Brush(pal.TextMuted),
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
@@ -584,8 +598,8 @@ namespace AndroidOsX.Updater
             {
                 IsIndeterminate = true,
                 Height = 8,
-                Foreground = BrushHex(colorHex),
-                Background = BrushHex("#21262D"),
+                Foreground = AppTheme.Brush(colorHex),
+                Background = AppTheme.Brush(pal.StatusStoppedBg),
                 BorderThickness = new Thickness(0)
             });
             return sp;
@@ -593,17 +607,18 @@ namespace AndroidOsX.Updater
 
         private UIElement BuildCompletedView()
         {
+            ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
             sp.Children.Add(new TextBlock
             {
                 Text = "تم التحديث بنجاح!",
                 FontSize = 18,
                 FontWeight = FontWeights.Bold,
-                Foreground = BrushHex("#7EE787"),
+                Foreground = AppTheme.Brush(pal.AccentGreen),
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 12)
             });
-            sp.Children.Add(MakeButton("إغلاق", "#30363D", "#FFFFFF", delegate
+            sp.Children.Add(MakeButton("إغلاق", pal.NeutralBtnBg, pal.NeutralBtnFg, pal.NeutralBtnBorder, delegate
             {
                 _allowClose = true;
                 Close();
@@ -613,21 +628,22 @@ namespace AndroidOsX.Updater
 
         private UIElement BuildErrorView()
         {
+            ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
             sp.Children.Add(new TextBlock
             {
                 Text = "تعذّر إكمال التحديث",
                 FontSize = 17,
                 FontWeight = FontWeights.Bold,
-                Foreground = BrushHex("#F85149"),
+                Foreground = AppTheme.Brush(pal.AccentRed),
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(0, 0, 0, 10)
             });
 
             Border errCard = new Border
             {
-                Background = BrushHex("#2B1416"),
-                BorderBrush = BrushHex("#DA3633"),
+                Background = AppTheme.Brush(pal.ErrorCardBg),
+                BorderBrush = AppTheme.Brush(pal.ErrorCardBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(12, 9, 12, 9),
@@ -637,7 +653,7 @@ namespace AndroidOsX.Updater
             {
                 Text = _errorMessage,
                 FontSize = 12,
-                Foreground = BrushHex("#FFA198"),
+                Foreground = AppTheme.Brush(pal.ErrorText),
                 TextWrapping = TextWrapping.Wrap
             };
             sp.Children.Add(errCard);
@@ -650,13 +666,13 @@ namespace AndroidOsX.Updater
                 btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             }
 
-            Button retryBtn = MakeButton("إعادة المحاولة", "#1F6FEB", "#FFFFFF", delegate { StartDownload(); });
+            Button retryBtn = MakeButton("إعادة المحاولة", "#1F6FEB", "#FFFFFF", null, delegate { StartDownload(); });
             Grid.SetColumn(retryBtn, 0);
             btns.Children.Add(retryBtn);
 
             if (!_info.IsMandatory)
             {
-                Button closeBtn = MakeButton("إغلاق", "#30363D", "#E6EDF3", delegate
+                Button closeBtn = MakeButton("إغلاق", pal.NeutralBtnBg, pal.NeutralBtnFg, pal.NeutralBtnBorder, delegate
                 {
                     _allowClose = true;
                     Close();
