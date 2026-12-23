@@ -20,8 +20,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Quick Launcher")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
 
 namespace AndroidOsX
 {
@@ -61,6 +61,9 @@ namespace AndroidOsX
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -172,20 +175,44 @@ namespace AndroidOsX
         public static List<IntPtr> FindEmulatorHwnds()
         {
             List<IntPtr> hwnds = new List<IntPtr>();
+            HashSet<uint> qemuPids = new HashSet<uint>();
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("qemu-system-x86_64"))
+                {
+                    qemuPids.Add((uint)p.Id);
+                }
+            }
+            catch { }
+
+            if (qemuPids.Count == 0) return hwnds;
+
             NativeMethods.EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
             {
                 if (NativeMethods.IsWindowVisible(hwnd))
                 {
-                    int len = NativeMethods.GetWindowTextLength(hwnd);
-                    if (len > 0)
+                    uint pid = 0;
+                    NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                    if (qemuPids.Contains(pid))
                     {
-                        StringBuilder sb = new StringBuilder(len + 1);
-                        NativeMethods.GetWindowText(hwnd, sb, sb.Capacity);
-                        string title = sb.ToString();
-                        if ((title.Contains("Android Emulator") || title.Contains("androidos_x")) &&
-                            !title.Contains("لوحة التحكم") && !title.Contains("معلومات التطبيق") && !title.Contains("التحديثات"))
+                        NativeMethods.RECT r;
+                        NativeMethods.GetWindowRect(hwnd, out r);
+                        int w = r.Right - r.Left;
+                        int h = r.Bottom - r.Top;
+                        if (w > 120 && h > 120)
                         {
-                            hwnds.Add(hwnd);
+                            int len = NativeMethods.GetWindowTextLength(hwnd);
+                            string title = "";
+                            if (len > 0)
+                            {
+                                StringBuilder sb = new StringBuilder(len + 1);
+                                NativeMethods.GetWindowText(hwnd, sb, sb.Capacity);
+                                title = sb.ToString();
+                            }
+                            if (!title.Contains("Extended Controls"))
+                            {
+                                hwnds.Add(hwnd);
+                            }
                         }
                     }
                 }
@@ -207,16 +234,18 @@ namespace AndroidOsX
             }
         }
 
-        public static void EnsureMaximizeBox()
+        public static void EnsureEmulatorResizable()
         {
             const int GWL_STYLE = -16;
             const int WS_MAXIMIZEBOX = 0x00010000;
+            const int WS_MINIMIZEBOX = 0x00020000;
             const int WS_THICKFRAME = 0x00040000;
+            const int WS_SYSMENU = 0x00080000;
             const uint SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0020;
             foreach (IntPtr hwnd in FindEmulatorHwnds())
             {
                 int style = NativeMethods.GetWindowLong(hwnd, GWL_STYLE);
-                int desired = style | WS_MAXIMIZEBOX | WS_THICKFRAME;
+                int desired = style | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_THICKFRAME | WS_SYSMENU;
                 if (style != desired)
                 {
                     NativeMethods.SetWindowLong(hwnd, GWL_STYLE, desired);
@@ -245,7 +274,7 @@ namespace AndroidOsX
             }
         }
 
-        public static bool ApplyEmulatorWindowSize(string sizePreset, int customW, int customH, int guestW, int guestH, out int appliedW, out int appliedH)
+        public static bool ApplyEmulatorWindowSize(string sizePreset, int scalePercent, int customW, int customH, int guestW, int guestH, out int appliedW, out int appliedH)
         {
             appliedW = 0;
             appliedH = 0;
@@ -279,6 +308,19 @@ namespace AndroidOsX
                     targetW = workW;
                     targetH = workH;
                     break;
+                case "slider":
+                    int pct = Math.Max(45, Math.Min(100, scalePercent));
+                    if (pct >= 100)
+                    {
+                        targetW = workW;
+                        targetH = workH;
+                    }
+                    else
+                    {
+                        targetH = (int)(workH * (pct / 100.0));
+                        targetW = Math.Min(workW - 24, (int)(targetH * aspect) + 48);
+                    }
+                    break;
                 case "custom":
                     targetW = Math.Max(260, Math.Min(workW, customW));
                     targetH = Math.Max(380, Math.Min(workH, customH));
@@ -292,127 +334,10 @@ namespace AndroidOsX
             if (targetW > workW) targetW = workW;
             if (targetH > workH) targetH = workH;
 
-            const int GWL_STYLE = -16;
-            const int WS_MAXIMIZEBOX = 0x00010000;
-            const int WS_THICKFRAME = 0x00040000;
-            const uint SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0020;
+            EnsureEmulatorResizable();
 
             foreach (IntPtr hwnd in hwnds)
             {
-                int style = NativeMethods.GetWindowLong(hwnd, GWL_STYLE);
-                int desired = style | WS_MAXIMIZEBOX | WS_THICKFRAME;
-                if (style != desired)
-                {
-                    NativeMethods.SetWindowLong(hwnd, GWL_STYLE, desired);
-                    NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_FLAGS);
-                }
-
-                int x = work.Left + Math.Max(0, (workW - targetW) / 2);
-                int y = work.Top + Math.Max(0, (workH - targetH) / 2);
-                NativeMethods.MoveWindow(hwnd, x, y, targetW, targetH, true);
-
-                NativeMethods.RECT after;
-                NativeMethods.GetWindowRect(hwnd, out after);
-                int actualW = after.Right - after.Left;
-                int actualH = after.Bottom - after.Top;
-                int cx = work.Left + Math.Max(0, (workW - actualW) / 2);
-                int cy = work.Top + Math.Max(0, (workH - actualH) / 2);
-                if (cx != after.Left || cy != after.Top)
-                {
-                    NativeMethods.MoveWindow(hwnd, cx, cy, actualW, actualH, true);
-                }
-                appliedW = actualW;
-                appliedH = actualH;
-                NativeMethods.SetForegroundWindow(hwnd);
-            }
-            return true;
-        }
-
-        public static bool MaximizeEmulatorWindow(bool toggle)
-        {
-            List<IntPtr> hwnds = FindEmulatorHwnds();
-            if (hwnds.Count == 0) return false;
-
-            NativeMethods.RECT work = new NativeMethods.RECT();
-            NativeMethods.SystemParametersInfo(0x0030, 0, ref work, 0);
-            int workH = work.Bottom - work.Top;
-
-            NativeMethods.RECT cur;
-            NativeMethods.GetWindowRect(hwnds[0], out cur);
-            int curH = cur.Bottom - cur.Top;
-
-            UpdateSettingsState st = UpdateService.State;
-            int gw, gh, gdpi;
-            ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
-
-            int aw, ah;
-            if (toggle && curH >= workH - 16)
-            {
-                return ApplyEmulatorWindowSize("default", st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
-            }
-            return ApplyEmulatorWindowSize("fullscreen", st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
-        }
-
-        public static bool StepScaleEmulatorWindow(double factor, int guestW, int guestH, out int appliedW, out int appliedH)
-        {
-            appliedW = 0;
-            appliedH = 0;
-            List<IntPtr> hwnds = FindEmulatorHwnds();
-            if (hwnds.Count == 0) return false;
-
-            NativeMethods.RECT work = new NativeMethods.RECT();
-            NativeMethods.SystemParametersInfo(0x0030, 0, ref work, 0);
-            int workW = work.Right - work.Left;
-            int workH = work.Bottom - work.Top;
-
-            double aspect = (guestH > 0 && guestW > 0) ? ((double)guestW / (double)guestH) : 0.45;
-
-            const int GWL_STYLE = -16;
-            const int WS_MAXIMIZEBOX = 0x00010000;
-            const int WS_THICKFRAME = 0x00040000;
-            const uint SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0020;
-
-            foreach (IntPtr hwnd in hwnds)
-            {
-                int style = NativeMethods.GetWindowLong(hwnd, GWL_STYLE);
-                int desired = style | WS_MAXIMIZEBOX | WS_THICKFRAME;
-                if (style != desired)
-                {
-                    NativeMethods.SetWindowLong(hwnd, GWL_STYLE, desired);
-                    NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_FLAGS);
-                }
-
-                NativeMethods.RECT cur;
-                NativeMethods.GetWindowRect(hwnd, out cur);
-                int curW = Math.Max(240, cur.Right - cur.Left);
-                int curH = Math.Max(360, cur.Bottom - cur.Top);
-
-                int targetH;
-                int targetW;
-
-                // If currently fullscreen stretched, stepping down should snap cleanly to 85% with proper aspect ratio
-                if (factor < 1.0 && curW >= workW - 20 && curH >= workH - 20)
-                {
-                    targetH = (int)(workH * 0.85);
-                    targetW = Math.Min(workW - 24, (int)(targetH * aspect) + 48);
-                }
-                else
-                {
-                    targetH = (int)Math.Round(curH * factor);
-                    if (factor > 1.0 && targetH >= workH - 12)
-                    {
-                        targetH = workH;
-                        targetW = Math.Min(workW, (int)(targetH * aspect) + 48);
-                        if (curH >= workH - 12) targetW = workW; // second step up reaches full screen width
-                    }
-                    else
-                    {
-                        if (targetH < 380) targetH = 380;
-                        if (targetH > workH) targetH = workH;
-                        targetW = Math.Max(240, Math.Min(workW - 16, (int)Math.Round(targetH * aspect) + 48));
-                    }
-                }
-
                 int x = work.Left + Math.Max(0, (workW - targetW) / 2);
                 int y = work.Top + Math.Max(0, (workH - targetH) / 2);
                 NativeMethods.MoveWindow(hwnd, x, y, targetW, targetH, true);
@@ -764,6 +689,9 @@ namespace AndroidOsX
         private ComboBox _gpuCombo;
         private ComboBox _sizePresetCombo;
         private ComboBox _dispPresetCombo;
+        private Slider _sizeSlider;
+        private TextBlock _sizeSliderLbl;
+        private bool _suppressSizeEvents;
         private StackPanel _customSizePanel;
         private StackPanel _customDispPanel;
         private TextBox _customEmuWBox;
@@ -779,14 +707,12 @@ namespace AndroidOsX
         private CheckBox _wipeChk;
         private Button _startBtn;
         private Button _stopBtn;
-        private Button _zoomInEmuBtn;
-        private Button _zoomOutEmuBtn;
         private Button _arabicNowBtn;
         private Border _dropZone;
         private TextBox _logBox;
         private Grid _twoColGrid;
 
-        private static readonly string[] SizeKeys = { "default", "small", "medium", "large", "fullscreen", "custom" };
+        private static readonly string[] SizeKeys = { "default", "small", "medium", "large", "fullscreen", "slider", "custom" };
         private static readonly string[] DispKeys = { "default", "hd", "tablet", "desktop", "custom" };
 
         private DispatcherTimer _timer;
@@ -872,6 +798,7 @@ namespace AndroidOsX
             string dKey = (_dispPresetCombo.SelectedIndex >= 0 && _dispPresetCombo.SelectedIndex < DispKeys.Length)
                 ? DispKeys[_dispPresetCombo.SelectedIndex] : "default";
 
+            int pct = (_sizeSlider != null) ? (int)Math.Round(_sizeSlider.Value) : UpdateService.State.EmulatorScalePercent;
             int cw = ParseIntOr(_customEmuWBox != null ? _customEmuWBox.Text : "", UpdateService.State.CustomEmuWidth);
             int ch = ParseIntOr(_customEmuHBox != null ? _customEmuHBox.Text : "", UpdateService.State.CustomEmuHeight);
             int dw = ParseIntOr(_customDispWBox != null ? _customDispWBox.Text : "", UpdateService.State.CustomDispWidth);
@@ -879,7 +806,7 @@ namespace AndroidOsX
             int dd = ParseIntOr(_customDispDpiBox != null ? _customDispDpiBox.Text : "", UpdateService.State.CustomDispDpi);
             bool autoApp = (_autoMaxChk != null) ? (_autoMaxChk.IsChecked == true) : _savedAutoMax;
 
-            UpdateService.SaveEmulatorSettings(sKey, cw, ch, dKey, dw, dh, dd, autoApp);
+            UpdateService.SaveEmulatorSettings(sKey, pct, cw, ch, dKey, dw, dh, dd, autoApp);
         }
 
         private static int ParseIntOr(string text, int fallback)
@@ -1232,6 +1159,7 @@ namespace AndroidOsX
             _sizePresetCombo.Items.Add("متوسط (~78%)");
             _sizePresetCombo.Items.Add("كبير (~92%)");
             _sizePresetCombo.Items.Add("ملء الشاشة (100%)");
+            _sizePresetCombo.Items.Add("حسب شريط السحب (%)");
             _sizePresetCombo.Items.Add("حجم مخصص (بكسل)");
             int sIdx = Array.IndexOf(SizeKeys, st.EmulatorSizePreset);
             _sizePresetCombo.SelectedIndex = sIdx >= 0 ? sIdx : 0;
@@ -1249,12 +1177,58 @@ namespace AndroidOsX
             sizeRow.Children.Add(_applySizeBtn);
             sp.Children.Add(sizeRow);
 
+            // Drag Slider for smooth resizing (45% to 100%) + supports direct mouse drag on emulator borders
+            Grid sliderRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock slTitle = new TextBlock
+            {
+                Text = "سحب لتغيير الحجم:",
+                FontSize = 11.5,
+                Foreground = AppTheme.Brush(pal.TextMuted),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(slTitle, 0);
+            sliderRow.Children.Add(slTitle);
+
+            int initPct = Math.Max(45, Math.Min(100, st.EmulatorScalePercent));
+            _sizeSlider = new Slider
+            {
+                Minimum = 45,
+                Maximum = 100,
+                Value = initPct,
+                TickFrequency = 1,
+                IsSnapToTickEnabled = true,
+                VerticalAlignment = VerticalAlignment.Center,
+                FlowDirection = FlowDirection.LeftToRight
+            };
+            Grid.SetColumn(_sizeSlider, 2);
+            sliderRow.Children.Add(_sizeSlider);
+
+            _sizeSliderLbl = new TextBlock
+            {
+                Text = "\u200e" + initPct + "%\u200e",
+                FontSize = 12,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.Brush(pal.AccentGreen),
+                MinWidth = 38,
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(_sizeSliderLbl, 4);
+            sliderRow.Children.Add(_sizeSliderLbl);
+            sp.Children.Add(sliderRow);
+
             // Custom Window Size row (visible only when "custom" selected)
             _customSizePanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Margin = new Thickness(0, 0, 0, 8),
-                Visibility = (_sizePresetCombo.SelectedIndex == 5) ? Visibility.Visible : Visibility.Collapsed
+                Visibility = (_sizePresetCombo.SelectedIndex == 6) ? Visibility.Visible : Visibility.Collapsed
             };
             _customSizePanel.Children.Add(new TextBlock { Text = "العرض:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             _customEmuWBox = MakeSmallNumBox(st.CustomEmuWidth.ToString(), pal);
@@ -1319,10 +1293,35 @@ namespace AndroidOsX
             _customDispPanel.Children.Add(_customDispDpiBox);
             sp.Children.Add(_customDispPanel);
 
-            // Live combo selection handlers
+            // Live combo & slider selection handlers
             _sizePresetCombo.SelectionChanged += delegate
             {
-                _customSizePanel.Visibility = (_sizePresetCombo.SelectedIndex == 5) ? Visibility.Visible : Visibility.Collapsed;
+                if (_suppressSizeEvents) return;
+                _customSizePanel.Visibility = (_sizePresetCombo.SelectedIndex == 6) ? Visibility.Visible : Visibility.Collapsed;
+                int[] presetPcts = { 85, 62, 78, 92, 100 };
+                if (_sizePresetCombo.SelectedIndex >= 0 && _sizePresetCombo.SelectedIndex < presetPcts.Length)
+                {
+                    _suppressSizeEvents = true;
+                    _sizeSlider.Value = presetPcts[_sizePresetCombo.SelectedIndex];
+                    _sizeSliderLbl.Text = "\u200e" + presetPcts[_sizePresetCombo.SelectedIndex] + "%\u200e";
+                    _suppressSizeEvents = false;
+                }
+                SaveEmulatorSizeSettingsFromUi();
+                if (AppEnv.IsEmulatorRunning())
+                {
+                    ApplySelectedWindowSize(false);
+                }
+            };
+
+            _sizeSlider.ValueChanged += delegate
+            {
+                int val = (int)Math.Round(_sizeSlider.Value);
+                _sizeSliderLbl.Text = "\u200e" + val + "%\u200e";
+                if (_suppressSizeEvents) return;
+                _suppressSizeEvents = true;
+                _sizePresetCombo.SelectedIndex = 5; // "slider"
+                _customSizePanel.Visibility = Visibility.Collapsed;
+                _suppressSizeEvents = false;
                 SaveEmulatorSizeSettingsFromUi();
                 if (AppEnv.IsEmulatorRunning())
                 {
@@ -1431,40 +1430,23 @@ namespace AndroidOsX
 
         private Grid BuildUtilityButtons(ThemePalette pal)
         {
-            Grid util = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            Grid util = new Grid { Margin = new Thickness(0, 0, 0, 6) };
             util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             util.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            util.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            util.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
-            util.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _zoomInEmuBtn = AppEnv.MakeStyledButton("➕  تكبير شاشة المحاكي", "#1F6FEB", "#FFFFFF", 12, new Thickness(8, 6, 8, 6), null, 36);
-            _zoomInEmuBtn.IsEnabled = false;
-            _zoomInEmuBtn.ToolTip = "تكبير نافذة المحاكي خطوة للأمام";
-            _zoomInEmuBtn.Click += delegate { StepResizeEmulator(1.15); };
-            Grid.SetRow(_zoomInEmuBtn, 0); Grid.SetColumn(_zoomInEmuBtn, 0);
-            util.Children.Add(_zoomInEmuBtn);
-
-            _zoomOutEmuBtn = AppEnv.MakeStyledButton("➖  تصغير شاشة المحاكي", "#0969DA", "#FFFFFF", 12, new Thickness(8, 6, 8, 6), null, 36);
-            _zoomOutEmuBtn.IsEnabled = false;
-            _zoomOutEmuBtn.ToolTip = "تصغير نافذة المحاكي خطوة للخلف";
-            _zoomOutEmuBtn.Click += delegate { StepResizeEmulator(0.86); };
-            Grid.SetRow(_zoomOutEmuBtn, 0); Grid.SetColumn(_zoomOutEmuBtn, 2);
-            util.Children.Add(_zoomOutEmuBtn);
-
-            _arabicNowBtn = AppEnv.MakeStyledButton("🌐  تفعيل العربية", "#6E40C9", "#FFFFFF", 12, new Thickness(8, 6, 8, 6), null, 36);
+            _arabicNowBtn = AppEnv.MakeStyledButton("🌐  تفعيل العربية", "#6E40C9", "#FFFFFF", 12.5, new Thickness(8, 8, 8, 8), null, 40);
             _arabicNowBtn.IsEnabled = false;
             _arabicNowBtn.Click += delegate { ApplyArabicNow(); };
-            Grid.SetRow(_arabicNowBtn, 2); Grid.SetColumn(_arabicNowBtn, 0);
+            Grid.SetColumn(_arabicNowBtn, 0);
             util.Children.Add(_arabicNowBtn);
 
-            Button adbBtn = AppEnv.MakeStyledButton("📱  أجهزة ADB", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(8, 6, 8, 6), pal.NeutralBtnBorder, 36);
+            Button adbBtn = AppEnv.MakeStyledButton("📱  أجهزة ADB", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(8, 8, 8, 8), pal.NeutralBtnBorder, 40);
             adbBtn.Click += delegate
             {
                 RunBg("ADB", delegate { return AppEnv.RunAdb("devices", 15000); });
             };
-            Grid.SetRow(adbBtn, 2); Grid.SetColumn(adbBtn, 2);
+            Grid.SetColumn(adbBtn, 2);
             util.Children.Add(adbBtn);
             return util;
         }
@@ -1707,10 +1689,8 @@ namespace AndroidOsX
                 _statusBadge.Background = AppTheme.Brush(pal.StatusRunningBg);
                 _startBtn.IsEnabled = false;
                 _stopBtn.IsEnabled = true;
-                _zoomInEmuBtn.IsEnabled = true;
-                _zoomOutEmuBtn.IsEnabled = true;
                 _arabicNowBtn.IsEnabled = true;
-                AppEnv.EnsureMaximizeBox();
+                AppEnv.EnsureEmulatorResizable();
                 if (_pendingAutoMax)
                 {
                     if (_autoMaxDelayTicks > 0) _autoMaxDelayTicks--;
@@ -1728,27 +1708,10 @@ namespace AndroidOsX
                 _statusBadge.Background = AppTheme.Brush(pal.StatusStoppedBg);
                 _startBtn.IsEnabled = _avdCombo.Items.Count > 0;
                 _stopBtn.IsEnabled = false;
-                _zoomInEmuBtn.IsEnabled = false;
-                _zoomOutEmuBtn.IsEnabled = false;
                 _arabicNowBtn.IsEnabled = false;
                 _pendingAutoMax = false;
             }
             if (_applySizeBtn != null) _applySizeBtn.IsEnabled = running;
-        }
-
-        private void StepResizeEmulator(double factor)
-        {
-            UpdateSettingsState st = UpdateService.State;
-            int gw, gh, gdpi, aw, ah;
-            AppEnv.ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
-            if (AppEnv.StepScaleEmulatorWindow(factor, gw, gh, out aw, out ah))
-            {
-                Log((factor > 1.0 ? "Zoomed in" : "Zoomed out") + " emulator window: " + aw + "x" + ah + ".");
-            }
-            else
-            {
-                Log("No running emulator window found.");
-            }
         }
 
         private bool ApplySelectedWindowSize(bool logIfNotRunning)
@@ -1757,7 +1720,7 @@ namespace AndroidOsX
             int gw, gh, gdpi;
             AppEnv.ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
             int aw, ah;
-            bool ok = AppEnv.ApplyEmulatorWindowSize(st.EmulatorSizePreset, st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
+            bool ok = AppEnv.ApplyEmulatorWindowSize(st.EmulatorSizePreset, st.EmulatorScalePercent, st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
             if (ok)
             {
                 Log("Emulator window resized (" + st.EmulatorSizePreset + "): " + aw + "x" + ah + ".");
@@ -2022,7 +1985,7 @@ namespace AndroidOsX
                 UpdateSettingsState st = UpdateService.State;
                 int gw, gh, gdpi, aw, ah;
                 AppEnv.ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
-                AppEnv.ApplyEmulatorWindowSize(st.EmulatorSizePreset, st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
+                AppEnv.ApplyEmulatorWindowSize(st.EmulatorSizePreset, st.EmulatorScalePercent, st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
                 return;
             }
 
@@ -2054,9 +2017,13 @@ namespace AndroidOsX
                     Thread.Sleep(2500);
                     if (cfg.AutoApplySizeOnStart)
                     {
-                        AppEnv.ApplyEmulatorWindowSize(cfg.EmulatorSizePreset, cfg.CustomEmuWidth, cfg.CustomEmuHeight, qgw, qgh, out aw, out ah);
+                        AppEnv.ApplyEmulatorWindowSize(cfg.EmulatorSizePreset, cfg.EmulatorScalePercent, cfg.CustomEmuWidth, cfg.CustomEmuHeight, qgw, qgh, out aw, out ah);
                         Thread.Sleep(1500);
-                        AppEnv.ApplyEmulatorWindowSize(cfg.EmulatorSizePreset, cfg.CustomEmuWidth, cfg.CustomEmuHeight, qgw, qgh, out aw, out ah);
+                        AppEnv.ApplyEmulatorWindowSize(cfg.EmulatorSizePreset, cfg.EmulatorScalePercent, cfg.CustomEmuWidth, cfg.CustomEmuHeight, qgw, qgh, out aw, out ah);
+                    }
+                    else
+                    {
+                        AppEnv.EnsureEmulatorResizable();
                     }
                     break;
                 }

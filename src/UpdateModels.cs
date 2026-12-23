@@ -149,6 +149,7 @@ namespace AndroidOsX.Updater
         public bool AutoCheckEnabled { get; set; }
         public bool LightMode { get; set; }
         public string EmulatorSizePreset { get; set; }
+        public int EmulatorScalePercent { get; set; }
         public int CustomEmuWidth { get; set; }
         public int CustomEmuHeight { get; set; }
         public string EmulatorDisplayPreset { get; set; }
@@ -169,6 +170,7 @@ namespace AndroidOsX.Updater
             AutoCheckEnabled = true;
             LightMode = false;
             EmulatorSizePreset = "default";
+            EmulatorScalePercent = 85;
             CustomEmuWidth = 460;
             CustomEmuHeight = 860;
             EmulatorDisplayPreset = "default";

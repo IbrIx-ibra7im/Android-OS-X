@@ -92,7 +92,7 @@ namespace AndroidOsX.Updater
         }
 
         public static void SaveEmulatorSettings(
-            string sizePreset, int customW, int customH,
+            string sizePreset, int scalePercent, int customW, int customH,
             string displayPreset, int dispW, int dispH, int dispDpi,
             bool autoApply)
         {
@@ -100,6 +100,7 @@ namespace AndroidOsX.Updater
             {
                 if (_state == null) _state = LoadSettingsInternal();
                 _state.EmulatorSizePreset = string.IsNullOrWhiteSpace(sizePreset) ? "default" : sizePreset;
+                _state.EmulatorScalePercent = Math.Max(45, Math.Min(100, scalePercent));
                 _state.CustomEmuWidth = customW > 200 ? customW : 460;
                 _state.CustomEmuHeight = customH > 300 ? customH : 860;
                 _state.EmulatorDisplayPreset = string.IsNullOrWhiteSpace(displayPreset) ? "default" : displayPreset;
@@ -148,6 +149,7 @@ namespace AndroidOsX.Updater
                     {
                         if (s.ReleaseHistory == null) s.ReleaseHistory = new List<ReleaseHistoryEntry>();
                         if (string.IsNullOrWhiteSpace(s.EmulatorSizePreset)) s.EmulatorSizePreset = "default";
+                        if (s.EmulatorScalePercent < 45 || s.EmulatorScalePercent > 100) s.EmulatorScalePercent = 85;
                         if (s.CustomEmuWidth <= 200) s.CustomEmuWidth = 460;
                         if (s.CustomEmuHeight <= 300) s.CustomEmuHeight = 860;
                         if (string.IsNullOrWhiteSpace(s.EmulatorDisplayPreset)) s.EmulatorDisplayPreset = "default";
