@@ -1,0 +1,28 @@
+# Large Android SDK / Emulator directories (never commit to Git)
+emulator/
+platform-tools/
+system-images/
+platforms/
+build-tools/
+cmdline-tools/
+ndk/
+cmake/
+licenses/
+android-studio/
+.temp/
+
+# Build outputs
+dist/
+build/
+*.exe
+*.dll
+*.pdb
+*.part
+update.json
+
+# Python / OS / IDE junk
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.lnk
