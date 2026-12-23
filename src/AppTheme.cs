@@ -7,6 +7,12 @@ namespace AndroidOsX.Updater
     {
         public bool IsLight { get; set; }
         public string WindowBg { get; set; }
+        public string SidebarBg { get; set; }
+        public string NavActiveBg { get; set; }
+        public string NavActiveFg { get; set; }
+        public string NavHoverBg { get; set; }
+        public string ArrangementBg { get; set; }
+        public string PreviewScreenBg { get; set; }
         public string CardBg { get; set; }
         public string CardBorder { get; set; }
         public string InputBg { get; set; }
@@ -52,7 +58,13 @@ namespace AndroidOsX.Updater
         public static readonly ThemePalette Dark = new ThemePalette
         {
             IsLight = false,
-            WindowBg = "#121417",
+            WindowBg = "#14171B",
+            SidebarBg = "#1B1F24",
+            NavActiveBg = "#263241",
+            NavActiveFg = "#58A6FF",
+            NavHoverBg = "#22272E",
+            ArrangementBg = "#181C21",
+            PreviewScreenBg = "#21262D",
             CardBg = "#1B1F24",
             CardBorder = "#30363D",
             InputBg = "#0D1117",
@@ -61,7 +73,7 @@ namespace AndroidOsX.Updater
             TextPrimary = "#E6EDF3",
             TextSecondary = "#C9D1D9",
             TextMuted = "#8B949E",
-            NeutralBtnBg = "#30363D",
+            NeutralBtnBg = "#2D333B",
             NeutralBtnFg = "#FFFFFF",
             NeutralBtnBorder = "#3D444D",
             AccentBlue = "#58A6FF",
@@ -96,16 +108,22 @@ namespace AndroidOsX.Updater
         public static readonly ThemePalette Light = new ThemePalette
         {
             IsLight = true,
-            WindowBg = "#F3F6FA",
+            WindowBg = "#F5F6F8",
+            SidebarBg = "#FFFFFF",
+            NavActiveBg = "#EEF2F7",
+            NavActiveFg = "#0969DA",
+            NavHoverBg = "#F3F5F8",
+            ArrangementBg = "#F0F2F5",
+            PreviewScreenBg = "#E8ECEF",
             CardBg = "#FFFFFF",
-            CardBorder = "#D0D7DE",
-            InputBg = "#F6F8FA",
+            CardBorder = "#DCE1E7",
+            InputBg = "#F8F9FB",
             LogBg = "#F8FAFC",
             LogFg = "#24292F",
             TextPrimary = "#1F2328",
             TextSecondary = "#32383F",
-            TextMuted = "#57606A",
-            NeutralBtnBg = "#EAECEF",
+            TextMuted = "#5E6771",
+            NeutralBtnBg = "#F0F2F5",
             NeutralBtnFg = "#1F2328",
             NeutralBtnBorder = "#D0D7DE",
             AccentBlue = "#0969DA",

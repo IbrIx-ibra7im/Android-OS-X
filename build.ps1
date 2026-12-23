@@ -36,6 +36,7 @@ $sources = @(
     (Join-Path $root "src\UpdateDownloader.cs"),
     (Join-Path $root "src\UpdateDialog.cs"),
     (Join-Path $root "src\UpdateScreen.cs"),
+    (Join-Path $root "src\ControlPanels.cs"),
     (Join-Path $root "src\Program.cs")
 )
 
