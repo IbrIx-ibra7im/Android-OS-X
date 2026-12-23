@@ -20,8 +20,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Quick Launcher")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.0.4.0")]
-[assembly: AssemblyFileVersion("1.0.4.0")]
+[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyFileVersion("1.0.5.0")]
 
 namespace AndroidOsX
 {
@@ -65,6 +65,9 @@ namespace AndroidOsX
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
+        [DllImport("user32.dll")]
+        public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
         {
@@ -96,6 +99,10 @@ namespace AndroidOsX
             Environment.SetEnvironmentVariable("PATH", extra + ";" + curPath);
         }
 
+        private static System.Drawing.Icon _emuSmallIcon;
+        private static System.Drawing.Icon _emuBigIcon;
+        private static readonly HashSet<IntPtr> _iconAppliedHwnds = new HashSet<IntPtr>();
+
         public static ImageSource LoadEmbeddedIcon()
         {
             try
@@ -103,17 +110,51 @@ namespace AndroidOsX
                 Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("emulator-play.ico");
                 if (st != null)
                 {
-                    BitmapImage bmp = new BitmapImage();
-                    bmp.BeginInit();
-                    bmp.StreamSource = st;
-                    bmp.CacheOption = BitmapCacheOption.OnLoad;
-                    bmp.EndInit();
-                    bmp.Freeze();
-                    return bmp;
+                    IconBitmapDecoder dec = new IconBitmapDecoder(st, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    BitmapFrame best = null;
+                    foreach (BitmapFrame f in dec.Frames)
+                    {
+                        if (best == null || f.PixelWidth > best.PixelWidth) best = f;
+                    }
+                    if (best != null)
+                    {
+                        best.Freeze();
+                        return best;
+                    }
                 }
             }
             catch { }
             return null;
+        }
+
+        private static void EnsureEmbeddedWin32Icons()
+        {
+            if (_emuSmallIcon != null && _emuBigIcon != null) return;
+            try
+            {
+                using (Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("emulator-play.ico"))
+                {
+                    if (st != null)
+                    {
+                        using (System.Drawing.Icon baseIco = new System.Drawing.Icon(st))
+                        {
+                            _emuSmallIcon = new System.Drawing.Icon(baseIco, new System.Drawing.Size(32, 32));
+                            _emuBigIcon = new System.Drawing.Icon(baseIco, new System.Drawing.Size(64, 64));
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static void ApplyIconToEmulatorWindow(IntPtr hwnd)
+        {
+            const uint WM_SETICON = 0x0080;
+            if (_iconAppliedHwnds.Contains(hwnd)) return;
+            EnsureEmbeddedWin32Icons();
+            if (_emuSmallIcon != null) NativeMethods.SendMessage(hwnd, WM_SETICON, (IntPtr)0, _emuSmallIcon.Handle);
+            if (_emuBigIcon != null) NativeMethods.SendMessage(hwnd, WM_SETICON, (IntPtr)1, _emuBigIcon.Handle);
+            _iconAppliedHwnds.Add(hwnd);
         }
 
         public static Viewbox MakeWhatsAppIcon(double size)
@@ -251,6 +292,7 @@ namespace AndroidOsX
                     NativeMethods.SetWindowLong(hwnd, GWL_STYLE, desired);
                     NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_FLAGS);
                 }
+                ApplyIconToEmulatorWindow(hwnd);
             }
         }
 
