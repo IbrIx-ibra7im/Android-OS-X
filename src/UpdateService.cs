@@ -123,6 +123,18 @@ namespace AndroidOsX.Updater
             RaiseSettingsChanged();
         }
 
+        public static void SetScreenMagnificationEnabled(bool enabled)
+        {
+            lock (_sync)
+            {
+                if (_state == null) _state = LoadSettingsInternal();
+                _state.ScreenMagnificationConfigured = true;
+                _state.ScreenMagnificationEnabled = enabled;
+                SaveSettingsInternal(_state);
+            }
+            RaiseSettingsChanged();
+        }
+
         public static void SetDisableDirectEmulatorLaunch(bool disable)
         {
             lock (_sync)

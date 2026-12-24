@@ -652,6 +652,17 @@ namespace AndroidOsX
                         if (booted == "1")
                         {
                             RunAdb("shell \"setprop persist.sys.device_name 'Android emulator-5554'; settings put global device_name 'Android emulator-5554'; settings put secure bluetooth_name 'Android emulator-5554'\"", 10000);
+                            if (UpdateService.State.ScreenMagnificationConfigured)
+                            {
+                                string magnificationResult = SetGuestScreenMagnification(UpdateService.State.ScreenMagnificationEnabled);
+                                if (IsAdbFailure(magnificationResult) && Application.Current != null)
+                                {
+                                    Application.Current.Dispatcher.BeginInvoke(new Action(delegate
+                                    {
+                                        MessageBox.Show("تعذّر تفعيل تكبير الشاشة في المحاكي:\n" + magnificationResult, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                                    }));
+                                }
+                            }
                             // Prefer gesture navigation instead of the three-button navigation bar.
                             RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; settings put secure navigation_mode 2\"", 10000);
                             DisableEmulatedCameraCutout();
@@ -1168,6 +1179,20 @@ namespace AndroidOsX
         public static string RunAdb(string args, int timeoutMs)
         {
             return RunProcessCapture(AdbExe, args, timeoutMs);
+        }
+
+        public static string SetGuestScreenMagnification(bool enabled)
+        {
+            return RunAdb("shell settings put secure accessibility_display_magnification_enabled " + (enabled ? "1" : "0"), 10000);
+        }
+
+        public static bool IsAdbFailure(string result)
+        {
+            return result == "Timeout"
+                || result.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase)
+                || result.StartsWith("Error:", StringComparison.OrdinalIgnoreCase)
+                || result.StartsWith("adb:", StringComparison.OrdinalIgnoreCase)
+                || result.IndexOf("error:", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         public static string RunEmu(string subArgs, int timeoutMs)

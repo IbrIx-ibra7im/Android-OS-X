@@ -1799,6 +1799,50 @@ namespace AndroidOsX
             optCard.Child = optSp;
             sp.Children.Add(optCard);
 
+            Border magnificationCard = PanelCard(pal);
+            StackPanel magnificationSp = new StackPanel();
+            magnificationSp.Children.Add(new TextBlock
+            {
+                Text = "إمكانية الوصول",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.AccentBlue),
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+            CheckBox magnificationCheck = new CheckBox
+            {
+                Content = "تفعيل تكبير الشاشة في أندرويد",
+                IsChecked = st.ScreenMagnificationEnabled,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                FontSize = 12.5
+            };
+            Action<bool> setMagnification = delegate(bool enabled)
+            {
+                UpdateService.SetScreenMagnificationEnabled(enabled);
+                RunBg("تكبير الشاشة", delegate
+                {
+                    if (!AppEnv.IsEmulatorRunning()) return "تم حفظ الإعداد وسيُطبق عند تشغيل المحاكي.";
+                    string result = AppEnv.SetGuestScreenMagnification(enabled);
+                    if (AppEnv.IsAdbFailure(result)) return "ERROR: تعذّر تطبيق الإعداد: " + result;
+                    return enabled
+                        ? "تم التفعيل. انقر ثلاث مرات على الشاشة للتكبير."
+                        : "تم إيقاف تكبير الشاشة.";
+                });
+            };
+            magnificationCheck.Checked += delegate { setMagnification(true); };
+            magnificationCheck.Unchecked += delegate { setMagnification(false); };
+            magnificationSp.Children.Add(magnificationCheck);
+            magnificationSp.Children.Add(new TextBlock
+            {
+                Text = "بعد التفعيل، انقر ثلاث مرات على الشاشة للتكبير، واستخدم إصبعين لتحريكها. انقر ثلاث مرات مجدداً لإيقاف التكبير.",
+                FontSize = 11.5,
+                Foreground = AppTheme.Brush(pal.TextMuted),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 5, 0, 0)
+            });
+            magnificationCard.Child = magnificationSp;
+            sp.Children.Add(magnificationCard);
+
             sp.Children.Add(BuildNotificationsCard(pal));
 
             // Inline Updates Card (Inside Settings, no extra window, supports Mandatory Update)

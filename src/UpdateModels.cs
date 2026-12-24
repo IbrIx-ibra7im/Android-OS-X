@@ -158,6 +158,8 @@ namespace AndroidOsX.Updater
         public int CustomDispDpi { get; set; }
         public bool AutoApplySizeOnStart { get; set; }
         public bool AllowBuiltInEmuSettings { get; set; }
+        public bool ScreenMagnificationConfigured { get; set; }
+        public bool ScreenMagnificationEnabled { get; set; }
         public bool DisableDirectEmulatorLaunch { get; set; }
         public string DismissedVersion { get; set; }
         public string LastCheckedAt { get; set; }
@@ -181,6 +183,8 @@ namespace AndroidOsX.Updater
             CustomDispHeight = 2400;
             CustomDispDpi = 420;
             AutoApplySizeOnStart = true;
+            ScreenMagnificationConfigured = false;
+            ScreenMagnificationEnabled = false;
             DismissedVersion = "";
             LastCheckedAt = "";
             CachedReleaseJson = "";
