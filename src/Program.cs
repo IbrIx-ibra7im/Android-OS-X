@@ -652,7 +652,7 @@ namespace AndroidOsX
                         if (booted == "1")
                         {
                             // Prefer gesture navigation instead of the three-button navigation bar.
-                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; settings put secure navigation_mode 2\"", 10000);
+                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; cmd overlay disable com.android.internal.display.cutout.emulation.hole; settings put secure navigation_mode 2\"", 10000);
                             return;
                         }
                         Thread.Sleep(1500);
@@ -2363,6 +2363,16 @@ namespace AndroidOsX
                     {
                         try
                         {
+                            string cutoutOverlays = AppEnv.RunAdb("shell cmd overlay list", 3000);
+                            if (cutoutOverlays.IndexOf("[x] com.android.internal.display.cutout.emulation.hole", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                string result = AppEnv.RunAdb("shell cmd overlay disable com.android.internal.display.cutout.emulation.hole", 8000);
+                                if (result == "Timeout" || result.StartsWith("Error:", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    Dispatcher.BeginInvoke(new Action(delegate { Log("تعذّر إخفاء فتحة الكاميرا: " + result); }));
+                                }
+                            }
+
                             string nav = AppEnv.RunAdb("shell settings get secure navigation_mode", 3000).Trim();
                             if (nav != "2")
                             {
