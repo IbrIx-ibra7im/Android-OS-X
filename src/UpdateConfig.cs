@@ -6,8 +6,8 @@ namespace AndroidOsX.Updater
     public static class UpdateConfig
     {
         public const string AppName = "androidos_x";
-        public const string CurrentVersion = "1.0.9";
-        public const int CurrentVersionCode = 10;
+        public const string CurrentVersion = "1.1.0";
+        public const int CurrentVersionCode = 11;
 
         // Internal update source coordinates (not exposed in UI)
         public const string DefaultGithubOwner = "IbrIx-ibra7im";

@@ -13,29 +13,17 @@ namespace AndroidOsX
 {
     public partial class EmulatorControlWindow
     {
-        private ComboBox _avdCombo;
-        private ComboBox _sizePresetCombo;
         private ComboBox _dispPresetCombo;
-        private Slider _sizeSlider;
-        private TextBlock _sizeSliderLbl;
-        private bool _suppressSizeEvents;
-        private StackPanel _customSizePanel;
         private StackPanel _customDispPanel;
-        private TextBox _customEmuWBox;
-        private TextBox _customEmuHBox;
         private TextBox _customDispWBox;
         private TextBox _customDispHBox;
         private TextBox _customDispDpiBox;
         private StackPanel _secondaryListHost;
         private WrapPanel _arrangementPreviewHost;
 
-        private ComboBox _bootCombo;
-        private ComboBox _gpuCombo;
-
         private void RenderActiveSection()
         {
             if (_sectionHost == null) return;
-            _avdCombo = null;
             _logBox = null;
 
             switch (_activeSectionIndex)
@@ -173,185 +161,70 @@ namespace AndroidOsX
             return int.TryParse((text ?? "").Trim(), out n) ? n : fallback;
         }
 
-        // ===== 0. DISPLAYS & LAUNCH (Matches Extended Controls Displays + Arrangement Layout) =====
+        // ===== 0. DISPLAYS (Exact Arabic match to Extended Controls Displays + Arrangement) =====
         private UIElement BuildDisplaysSection()
         {
             ThemePalette pal = AppTheme.Current;
             UpdateSettingsState st = UpdateService.State;
 
             Grid root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Main 2-column area
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Bottom Apply button
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             Grid cols = new Grid();
-            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
-            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
-            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.95, GridUnitType.Star) });
+            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
+            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 
-            // LEFT/RIGHT PRIMARY CONFIG COLUMN
+            // PRIMARY DISPLAY COLUMN
             StackPanel leftCol = new StackPanel();
-            leftCol.Children.Add(SectionHeader("الشاشة الرئيسية والتشغيل", "إعداد الجهاز الافتراضي ودقة العرض وحجم نافذة المحاكي والشاشات الثانوية", pal));
+            leftCol.Children.Add(new TextBlock
+            {
+                Text = "الشاشة الأساسية",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                Margin = new Thickness(0, 0, 0, 12)
+            });
+            leftCol.Children.Add(new TextBlock
+            {
+                Text = "الشاشة الافتراضية",
+                FontSize = 12,
+                Foreground = AppTheme.Brush(pal.TextMuted),
+                Margin = new Thickness(0, 0, 0, 6)
+            });
 
-            // AVD + Boot + GPU compact card
-            Border avdCard = PanelCard(pal);
-            StackPanel avdSp = new StackPanel();
-            avdSp.Children.Add(FieldLabel("الجهاز الافتراضي (AVD)", pal));
-            Grid avdRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            avdRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            avdRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            avdRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _avdCombo = DarkLightCombo(FlowDirection.LeftToRight, pal);
-            foreach (string a in _cachedAvds) _avdCombo.Items.Add(a);
-            if (_avdCombo.Items.Count > 0) _avdCombo.SelectedIndex = Math.Min(_savedAvdIndex, _avdCombo.Items.Count - 1);
-            _avdCombo.SelectionChanged += delegate { if (_avdCombo.SelectedIndex >= 0) _savedAvdIndex = _avdCombo.SelectedIndex; };
-            Grid.SetColumn(_avdCombo, 0);
-            avdRow.Children.Add(_avdCombo);
-
-            Button refAvdBtn = AppEnv.MakeStyledButton("تحديث", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(14, 5, 14, 5), pal.NeutralBtnBorder, 34);
-            refAvdBtn.Click += delegate { RefreshAvdsAsync(); };
-            Grid.SetColumn(refAvdBtn, 2);
-            avdRow.Children.Add(refAvdBtn);
-            avdSp.Children.Add(avdRow);
-
-            Grid bootGpu = new Grid();
-            bootGpu.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            bootGpu.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-            bootGpu.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            StackPanel bootCol = new StackPanel();
-            bootCol.Children.Add(FieldLabel("وضع الإقلاع (Boot)", pal));
-            _bootCombo = DarkLightCombo(FlowDirection.RightToLeft, pal);
-            _bootCombo.Items.Add("Quick Boot (سريع)");
-            _bootCombo.Items.Add("Cold Boot (بارد)");
-            _bootCombo.SelectedIndex = _savedBootIndex;
-            _bootCombo.SelectionChanged += delegate { if (_bootCombo.SelectedIndex >= 0) _savedBootIndex = _bootCombo.SelectedIndex; };
-            bootCol.Children.Add(_bootCombo);
-            Grid.SetColumn(bootCol, 0);
-            bootGpu.Children.Add(bootCol);
-
-            StackPanel gpuCol = new StackPanel();
-            gpuCol.Children.Add(FieldLabel("معالج الرسوميات (GPU)", pal));
-            _gpuCombo = DarkLightCombo(FlowDirection.LeftToRight, pal);
-            _gpuCombo.Items.Add("auto");
-            _gpuCombo.Items.Add("host");
-            _gpuCombo.Items.Add("swiftshader_indirect");
-            _gpuCombo.SelectedIndex = _savedGpuIndex;
-            _gpuCombo.SelectionChanged += delegate { if (_gpuCombo.SelectedIndex >= 0) _savedGpuIndex = _gpuCombo.SelectedIndex; };
-            gpuCol.Children.Add(_gpuCombo);
-            Grid.SetColumn(gpuCol, 2);
-            bootGpu.Children.Add(gpuCol);
-
-            avdSp.Children.Add(bootGpu);
-            avdCard.Child = avdSp;
-            leftCol.Children.Add(avdCard);
-
-            // Primary Display & Window Size card
-            Border dispCard = PanelCard(pal);
-            StackPanel dispSp = new StackPanel();
-
-            dispSp.Children.Add(FieldLabel("الشاشة الافتراضية (Primary display)", pal));
-            _dispPresetCombo = DarkLightCombo(FlowDirection.RightToLeft, pal);
-            _dispPresetCombo.Items.Add("الافتراضي — 1080×2400 (420dpi)");
-            _dispPresetCombo.Items.Add("قياسي خفيف — 720×1600 (320dpi)");
-            _dispPresetCombo.Items.Add("تابلت — 1600×2560 (320dpi)");
-            _dispPresetCombo.Items.Add("سطح مكتب — 1920×1080 (240dpi)");
+            _dispPresetCombo = DarkLightCombo(FlowDirection.LeftToRight, pal);
+            _dispPresetCombo.Items.Add("1920x1080 (1920x1080)");
+            _dispPresetCombo.Items.Add("1080x2400 (1080x2400)");
+            _dispPresetCombo.Items.Add("720x1600 (720x1600)");
+            _dispPresetCombo.Items.Add("1600x2560 (1600x2560)");
             _dispPresetCombo.Items.Add("دقة مخصصة");
             int dIdx = Array.IndexOf(DispKeys, st.EmulatorDisplayPreset);
             _dispPresetCombo.SelectedIndex = dIdx >= 0 ? dIdx : 0;
-            _dispPresetCombo.Margin = new Thickness(0, 0, 0, 10);
-            dispSp.Children.Add(_dispPresetCombo);
+            _dispPresetCombo.Margin = new Thickness(0, 0, 0, 14);
+            leftCol.Children.Add(_dispPresetCombo);
 
             _customDispPanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 0, 0, 10),
+                Margin = new Thickness(0, 0, 0, 12),
                 Visibility = (_dispPresetCombo.SelectedIndex == 4) ? Visibility.Visible : Visibility.Collapsed
             };
             _customDispPanel.Children.Add(new TextBlock { Text = "عرض:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
             _customDispWBox = MakeSmallNumBox(st.CustomDispWidth.ToString(), pal);
             _customDispPanel.Children.Add(_customDispWBox);
-            _customDispPanel.Children.Add(new TextBlock { Text = "× ارتفاع:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) });
+            _customDispPanel.Children.Add(new TextBlock { Text = "×", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 5, 0) });
             _customDispHBox = MakeSmallNumBox(st.CustomDispHeight.ToString(), pal);
             _customDispPanel.Children.Add(_customDispHBox);
-            _customDispPanel.Children.Add(new TextBlock { Text = "DPI:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) });
+            _customDispPanel.Children.Add(new TextBlock { Text = "DPI:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) });
             _customDispDpiBox = MakeSmallNumBox(st.CustomDispDpi.ToString(), pal);
             _customDispPanel.Children.Add(_customDispDpiBox);
-            dispSp.Children.Add(_customDispPanel);
+            leftCol.Children.Add(_customDispPanel);
 
-            // Window size preset + Drag slider
-            dispSp.Children.Add(FieldLabel("حجم نافذة المحاكي (أندرويد 17)", pal));
-            _sizePresetCombo = DarkLightCombo(FlowDirection.RightToLeft, pal);
-            _sizePresetCombo.Items.Add("القياسي - شاشة أندرويد 17 (~85%)");
-            _sizePresetCombo.Items.Add("هاتف صغير (~62%)");
-            _sizePresetCombo.Items.Add("متوسط (~78%)");
-            _sizePresetCombo.Items.Add("كبير (~92%)");
-            _sizePresetCombo.Items.Add("ملء الشاشة (100%)");
-            _sizePresetCombo.Items.Add("حسب شريط السحب (%)");
-            _sizePresetCombo.Items.Add("حجم مخصص (بكسل)");
-            int sIdx = Array.IndexOf(SizeKeys, st.EmulatorSizePreset);
-            _sizePresetCombo.SelectedIndex = sIdx >= 0 ? sIdx : 0;
-            _sizePresetCombo.Margin = new Thickness(0, 0, 0, 8);
-            dispSp.Children.Add(_sizePresetCombo);
-
-            Grid sliderRow = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            sliderRow.Children.Add(new TextBlock { Text = "سحب لتغيير الحجم:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center });
-
-            int initPct = Math.Max(45, Math.Min(100, st.EmulatorScalePercent));
-            _sizeSlider = new Slider
-            {
-                Minimum = 45,
-                Maximum = 100,
-                Value = initPct,
-                TickFrequency = 1,
-                IsSnapToTickEnabled = true,
-                VerticalAlignment = VerticalAlignment.Center,
-                FlowDirection = FlowDirection.LeftToRight
-            };
-            Grid.SetColumn(_sizeSlider, 2);
-            sliderRow.Children.Add(_sizeSlider);
-
-            _sizeSliderLbl = new TextBlock
-            {
-                Text = "\u200e" + initPct + "%\u200e",
-                FontSize = 12,
-                FontWeight = FontWeights.Bold,
-                Foreground = AppTheme.Brush(pal.AccentGreen),
-                MinWidth = 38,
-                TextAlignment = TextAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(_sizeSliderLbl, 4);
-            sliderRow.Children.Add(_sizeSliderLbl);
-            dispSp.Children.Add(sliderRow);
-
-            _customSizePanel = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 4, 0, 6),
-                Visibility = (_sizePresetCombo.SelectedIndex == 6) ? Visibility.Visible : Visibility.Collapsed
-            };
-            _customSizePanel.Children.Add(new TextBlock { Text = "العرض:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-            _customEmuWBox = MakeSmallNumBox(st.CustomEmuWidth.ToString(), pal);
-            _customSizePanel.Children.Add(_customEmuWBox);
-            _customSizePanel.Children.Add(new TextBlock { Text = "× الارتفاع:", FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0) });
-            _customEmuHBox = MakeSmallNumBox(st.CustomEmuHeight.ToString(), pal);
-            _customSizePanel.Children.Add(_customEmuHBox);
-            dispSp.Children.Add(_customSizePanel);
-
-            dispCard.Child = dispSp;
-            leftCol.Children.Add(dispCard);
-
-            // Secondary Displays Card (Just like "Add secondary display (Max 3)")
-            Border secCard = PanelCard(pal);
-            StackPanel secSp = new StackPanel();
-            Button addSecBtn = AppEnv.MakeStyledButton("⊞  إضافة شاشة ثانوية (بحد أقصى 3)", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(12, 9, 12, 9), pal.CardBorder, 38);
+            Button addSecBtn = AppEnv.MakeStyledButton("⊞  إضافة شاشة ثانوية (بحد أقصى 3)", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(12, 10, 12, 10), pal.CardBorder, 40);
             addSecBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            addSecBtn.Margin = new Thickness(0, 0, 0, 14);
             addSecBtn.Click += delegate
             {
                 if (_secondaryDisplays.Count >= 3)
@@ -364,28 +237,36 @@ namespace AndroidOsX
                 _secondaryDisplays.Add(new SecondaryDisplayConfig { Id = nextId, Width = 1080, Height = 1920, Dpi = 320 });
                 RefreshSecondaryDisplaysUi();
             };
-            secSp.Children.Add(addSecBtn);
+            leftCol.Children.Add(addSecBtn);
 
-            _secondaryListHost = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-            secSp.Children.Add(_secondaryListHost);
-            secCard.Child = secSp;
-            leftCol.Children.Add(secCard);
+            _secondaryListHost = new StackPanel();
+            leftCol.Children.Add(_secondaryListHost);
 
             Grid.SetColumn(leftCol, 0);
             cols.Children.Add(leftCol);
 
-            // RIGHT/ARRANGEMENT PREVIEW COLUMN (Exact match to screenshot's Arrangement card)
-            StackPanel rightCol = new StackPanel();
-            rightCol.Children.Add(SectionHeader("ترتيب الشاشات (Arrangement)", "معاينة حية للشاشة الأساسية والشاشات الإضافية", pal));
+            // ARRANGEMENT PREVIEW COLUMN (Exact match to screenshot Arrangement box)
+            Grid rightCol = new Grid();
+            rightCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            rightCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            rightCol.Children.Add(new TextBlock
+            {
+                Text = "الترتيب",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                Margin = new Thickness(0, 0, 0, 12)
+            });
 
             Border arrBox = new Border
             {
                 Background = AppTheme.Brush(pal.ArrangementBg),
                 BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(18),
-                MinHeight = 420
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(16),
+                MinHeight = 380
             };
             Grid arrGrid = new Grid();
             arrGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -402,27 +283,29 @@ namespace AndroidOsX
 
             TextBlock simNote = new TextBlock
             {
-                Text = "هذه معاينة تخطيطية. اضغط على «تطبيق التغييرات» لتطبيق الإعدادات على نافذة المحاكي.",
+                Text = "هذه مجرد محاكاة. يجب تطبيق التغييرات لمشاهدة الشاشات الجديدة على نافذة المحاكي.",
                 FontSize = 11.5,
                 Foreground = AppTheme.Brush(pal.TextMuted),
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(8, 14, 8, 0)
+                Margin = new Thickness(10, 14, 10, 2)
             };
             Grid.SetRow(simNote, 1);
             arrGrid.Children.Add(simNote);
 
             arrBox.Child = arrGrid;
+            Grid.SetRow(arrBox, 1);
             rightCol.Children.Add(arrBox);
+
             Grid.SetColumn(rightCol, 2);
             cols.Children.Add(rightCol);
 
             Grid.SetRow(cols, 0);
             root.Children.Add(cols);
 
-            // Bottom Apply Changes Button
-            StackPanel applyRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) };
-            Button applyBtn = AppEnv.MakeStyledButton("تطبيق التغييرات", "#238636", "#FFFFFF", 13, new Thickness(22, 9, 22, 9), null, 38);
+            // Bottom corner Apply Changes button (matches bottom outer corner in screenshot)
+            StackPanel applyRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+            Button applyBtn = AppEnv.MakeStyledButton("تطبيق التغييرات", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(20, 8, 20, 8), pal.CardBorder, 36);
             applyBtn.Click += delegate
             {
                 SaveDisplaysFromUi();
@@ -430,47 +313,14 @@ namespace AndroidOsX
             };
             applyRow.Children.Add(applyBtn);
 
-            Button rotateBtn = AppEnv.MakeStyledButton("⟳  تدوير الشاشة 90°", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(16, 9, 16, 9), pal.NeutralBtnBorder, 38);
-            rotateBtn.Margin = new Thickness(10, 0, 0, 0);
-            rotateBtn.Click += delegate { RunBg("Rotate", delegate { return AppEnv.RunEmu("rotate", 8000); }); };
-            applyRow.Children.Add(rotateBtn);
-
             Grid.SetRow(applyRow, 1);
             root.Children.Add(applyRow);
 
-            // Wire live events
             _dispPresetCombo.SelectionChanged += delegate
             {
                 _customDispPanel.Visibility = (_dispPresetCombo.SelectedIndex == 4) ? Visibility.Visible : Visibility.Collapsed;
                 SaveDisplaysFromUi();
                 RefreshArrangementPreview();
-            };
-            _sizePresetCombo.SelectionChanged += delegate
-            {
-                if (_suppressSizeEvents) return;
-                _customSizePanel.Visibility = (_sizePresetCombo.SelectedIndex == 6) ? Visibility.Visible : Visibility.Collapsed;
-                int[] presetPcts = { 85, 62, 78, 92, 100 };
-                if (_sizePresetCombo.SelectedIndex >= 0 && _sizePresetCombo.SelectedIndex < presetPcts.Length)
-                {
-                    _suppressSizeEvents = true;
-                    _sizeSlider.Value = presetPcts[_sizePresetCombo.SelectedIndex];
-                    _sizeSliderLbl.Text = "\u200e" + presetPcts[_sizePresetCombo.SelectedIndex] + "%\u200e";
-                    _suppressSizeEvents = false;
-                }
-                SaveDisplaysFromUi();
-                if (AppEnv.IsEmulatorRunning()) ApplySelectedWindowSize(false);
-            };
-            _sizeSlider.ValueChanged += delegate
-            {
-                int val = (int)Math.Round(_sizeSlider.Value);
-                _sizeSliderLbl.Text = "\u200e" + val + "%\u200e";
-                if (_suppressSizeEvents) return;
-                _suppressSizeEvents = true;
-                _sizePresetCombo.SelectedIndex = 5;
-                _customSizePanel.Visibility = Visibility.Collapsed;
-                _suppressSizeEvents = false;
-                SaveDisplaysFromUi();
-                if (AppEnv.IsEmulatorRunning()) ApplySelectedWindowSize(false);
             };
 
             RefreshSecondaryDisplaysUi();
@@ -614,16 +464,12 @@ namespace AndroidOsX
 
         private void SaveDisplaysFromUi()
         {
-            if (_sizePresetCombo == null || _dispPresetCombo == null) return;
-            string sKey = (_sizePresetCombo.SelectedIndex >= 0 && _sizePresetCombo.SelectedIndex < SizeKeys.Length) ? SizeKeys[_sizePresetCombo.SelectedIndex] : "default";
-            string dKey = (_dispPresetCombo.SelectedIndex >= 0 && _dispPresetCombo.SelectedIndex < DispKeys.Length) ? DispKeys[_dispPresetCombo.SelectedIndex] : "default";
-            int pct = (_sizeSlider != null) ? (int)Math.Round(_sizeSlider.Value) : UpdateService.State.EmulatorScalePercent;
-            int cw = ParseIntOr(_customEmuWBox != null ? _customEmuWBox.Text : "", UpdateService.State.CustomEmuWidth);
-            int ch = ParseIntOr(_customEmuHBox != null ? _customEmuHBox.Text : "", UpdateService.State.CustomEmuHeight);
+            if (_dispPresetCombo == null) return;
+            string dKey = (_dispPresetCombo.SelectedIndex >= 0 && _dispPresetCombo.SelectedIndex < DispKeys.Length) ? DispKeys[_dispPresetCombo.SelectedIndex] : "desktop";
             int dw = ParseIntOr(_customDispWBox != null ? _customDispWBox.Text : "", UpdateService.State.CustomDispWidth);
             int dh = ParseIntOr(_customDispHBox != null ? _customDispHBox.Text : "", UpdateService.State.CustomDispHeight);
             int dd = ParseIntOr(_customDispDpiBox != null ? _customDispDpiBox.Text : "", UpdateService.State.CustomDispDpi);
-            UpdateService.SaveEmulatorSettings(sKey, pct, cw, ch, dKey, dw, dh, dd, _savedAutoMax);
+            UpdateService.SaveEmulatorSettings(UpdateService.State.EmulatorSizePreset, UpdateService.State.EmulatorScalePercent, UpdateService.State.CustomEmuWidth, UpdateService.State.CustomEmuHeight, dKey, dw, dh, dd, UpdateService.State.AutoApplySizeOnStart);
         }
 
         private bool ApplySelectedWindowSize(bool logIfNotRunning)
@@ -674,7 +520,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("الشبكة الخلوية والواي فاي (Cellular & Wi-Fi)", "التحكم في سرعة الشبكة وقوة الإشارة وحالة التجوال والبيانات", pal));
+            sp.Children.Add(SectionHeader("الشبكة الخلوية", "التحكم في سرعة الشبكة وقوة الإشارة وحالة التجوال والبيانات", pal));
 
             Border card = PanelCard(pal);
             StackPanel inner = new StackPanel();
@@ -761,7 +607,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("البطارية والطاقة (Battery)", "التحكم في نسبة الشحن وحالة الشاحن وصحة البطارية", pal));
+            sp.Children.Add(SectionHeader("البطارية", "التحكم في نسبة الشحن وحالة الشاحن وصحة البطارية", pal));
 
             Border card = PanelCard(pal);
             StackPanel inner = new StackPanel();
@@ -840,7 +686,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("الموقع الجغرافي (Location / GPS)", "إرسال إحداثيات GPS مباشرة إلى المحاكي", pal));
+            sp.Children.Add(SectionHeader("الموقع الجغرافي", "إرسال إحداثيات الموقع مباشرة إلى المحاكي", pal));
 
             Border card = PanelCard(pal);
             StackPanel inner = new StackPanel();
@@ -899,7 +745,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("الهاتف والرسائل (Phone & SMS)", "محاكاة المكالمات الواردة وإرسال رسائل SMS إلى المحاكي", pal));
+            sp.Children.Add(SectionHeader("الهاتف", "محاكاة المكالمات الواردة وإرسال الرسائل النصية إلى المحاكي", pal));
 
             Border card = PanelCard(pal);
             StackPanel inner = new StackPanel();
@@ -966,7 +812,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("لوحة الأزرار والتحكم (Directional pad & Keys)", "التحكم في أزرار التنقل والنظام والصوت والدوران عن بُعد", pal));
+            sp.Children.Add(SectionHeader("لوحة التوجيه", "التحكم في أزرار التنقل والنظام والصوت والدوران", pal));
 
             Border card = PanelCard(pal);
             Grid layout = new Grid();
@@ -1040,7 +886,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("الميكروفون والصوت (Microphone & Audio)", "تفعيل أو تعطيل إدخال ميكروفون الكمبيوتر والتحكم بالصوت", pal));
+            sp.Children.Add(SectionHeader("الميكروفون", "تفعيل أو تعطيل إدخال ميكروفون الجهاز والتحكم بالصوت", pal));
 
             Border card = PanelCard(pal);
             WrapPanel btns = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -1072,7 +918,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("البصمة والأمان (Fingerprint)", "محاكاة لمس مستشعر البصمة أثناء التسجيل أو التحقق داخل التطبيقات", pal));
+            sp.Children.Add(SectionHeader("البصمة", "محاكاة لمس مستشعر البصمة أثناء التسجيل أو التحقق", pal));
 
             Border card = PanelCard(pal);
             StackPanel inner = new StackPanel();
@@ -1115,7 +961,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("المستشعرات الافتراضية (Virtual sensors)", "ضبط الإضاءة والقرب والحرارة والاتجاه (Accelerometer)", pal));
+            sp.Children.Add(SectionHeader("المستشعرات الافتراضية", "ضبط الإضاءة والقرب والحرارة واتجاه الجهاز", pal));
 
             Border card = PanelCard(pal);
             StackPanel inner = new StackPanel();
@@ -1185,7 +1031,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel();
-            sp.Children.Add(SectionHeader("تقرير الأخطاء وسجل العمليات (Bug report & Logs)", "سجل العمليات الحي، فحص أجهزة ADB، وتصدير تقارير النظام", pal));
+            sp.Children.Add(SectionHeader("تقرير الأخطاء", "سجل العمليات الحي، فحص الاتصال، وتصدير تقارير النظام", pal));
 
             WrapPanel btns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
             Button adbBtn = AppEnv.MakeStyledButton("📱  فحص أجهزة ADB", "#1F6FEB", "#FFFFFF", 12, new Thickness(12, 7, 12, 7), null, 36);
@@ -1246,7 +1092,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("اللقطات السريعة (Snapshots)", "حفظ حالة المحاكي الحالية أو استعادتها فوراً", pal));
+            sp.Children.Add(SectionHeader("اللقطات السريعة", "حفظ حالة المحاكي الحالية أو استعادتها فوراً", pal));
 
             Border card = PanelCard(pal);
             StackPanel inner = new StackPanel();
@@ -1284,7 +1130,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("التسجيل وتثبيت التطبيقات (Record & APK)", "التقاط صور الشاشة وتسجيل الفيديو وتثبيت ملفات APK", pal));
+            sp.Children.Add(SectionHeader("التسجيل والتشغيل", "التقاط صور الشاشة وتسجيل الفيديو وتثبيت ملفات التطبيقات", pal));
 
             string picsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "androidos_x");
             if (!Directory.Exists(picsDir)) Directory.CreateDirectory(picsDir);
@@ -1357,37 +1203,25 @@ namespace AndroidOsX
         private UIElement BuildSettingsSection()
         {
             ThemePalette pal = AppTheme.Current;
-            StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("الإعدادات والتحديثات (Settings)", "خيارات التشغيل واللغة العربية والمظهر وإدارة التحديثات", pal));
+            StackPanel sp = new StackPanel { MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
+            sp.Children.Add(SectionHeader("الإعدادات", "مظهر لوحة التحكم وخيارات التشغيل والتحديثات", pal));
 
             Border optCard = PanelCard(pal);
             StackPanel optSp = new StackPanel();
 
-            CheckBox autoMaxChk = new CheckBox { Content = "تطبيق حجم الشاشة المختار تلقائياً عند التشغيل (أندرويد 17)", IsChecked = _savedAutoMax, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 6) };
-            autoMaxChk.Checked += delegate { _savedAutoMax = true; UpdateService.SaveEmulatorSettings(UpdateService.State.EmulatorSizePreset, UpdateService.State.EmulatorScalePercent, UpdateService.State.CustomEmuWidth, UpdateService.State.CustomEmuHeight, UpdateService.State.EmulatorDisplayPreset, UpdateService.State.CustomDispWidth, UpdateService.State.CustomDispHeight, UpdateService.State.CustomDispDpi, true); };
-            autoMaxChk.Unchecked += delegate { _savedAutoMax = false; UpdateService.SaveEmulatorSettings(UpdateService.State.EmulatorSizePreset, UpdateService.State.EmulatorScalePercent, UpdateService.State.CustomEmuWidth, UpdateService.State.CustomEmuHeight, UpdateService.State.EmulatorDisplayPreset, UpdateService.State.CustomDispWidth, UpdateService.State.CustomDispHeight, UpdateService.State.CustomDispDpi, false); };
-
-            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح أيقونة التطبيق وإظهار زر الثلاث نقاط (•••) يمين المحاكي", IsChecked = !UpdateService.State.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 6) };
+            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح الأيقونة وإظهار القائمة الجانبية لأندرويد 17", IsChecked = !UpdateService.State.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
             directLaunchChk.Checked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(false); };
             directLaunchChk.Unchecked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(true); };
 
-            CheckBox suppressEmuUiChk = new CheckBox { Content = "إلغاء شاشة إعدادات المحاكي المدمجة والشريط الجانبي (استخدام لوحة التحكم العربية فقط)", IsChecked = !UpdateService.State.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentOrange), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 6) };
+            CheckBox suppressEmuUiChk = new CheckBox { Content = "استخدام إعدادات أندرويد 17 العربية بدلاً من شاشة الإعدادات الإنجليزية المدمجة", IsChecked = !UpdateService.State.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentBlue), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 10) };
             suppressEmuUiChk.Checked += delegate { UpdateService.SetAllowBuiltInEmuSettings(false); AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(true); };
             suppressEmuUiChk.Unchecked += delegate { UpdateService.SetAllowBuiltInEmuSettings(true); };
 
-            CheckBox noSkinChk = new CheckBox { Content = "إخفاء إطار الهاتف (-no-skin) لتوافق أفضل مع جميع الشاشات", IsChecked = _savedNoSkin, Foreground = AppTheme.Brush(pal.AccentBlue), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 6) };
-            noSkinChk.Checked += delegate { _savedNoSkin = true; }; noSkinChk.Unchecked += delegate { _savedNoSkin = false; };
+            optSp.Children.Add(directLaunchChk);
+            optSp.Children.Add(suppressEmuUiChk);
 
-            CheckBox arabicChk = new CheckBox { Content = "تشغيل اللغة العربية تلقائياً داخل المحاكي (ar-EG)", IsChecked = _savedArabic, Foreground = AppTheme.Brush(pal.AccentPurple), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 6) };
-            arabicChk.Checked += delegate { _savedArabic = true; }; arabicChk.Unchecked += delegate { _savedArabic = false; };
-
-            CheckBox wipeChk = new CheckBox { Content = "مسح البيانات عند التشغيل القادم (-wipe-data)", IsChecked = _savedWipe, Foreground = AppTheme.Brush(pal.AccentOrange), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
-            wipeChk.Checked += delegate { _savedWipe = true; }; wipeChk.Unchecked += delegate { _savedWipe = false; };
-
-            optSp.Children.Add(autoMaxChk); optSp.Children.Add(directLaunchChk); optSp.Children.Add(suppressEmuUiChk); optSp.Children.Add(noSkinChk); optSp.Children.Add(arabicChk); optSp.Children.Add(wipeChk);
-
-            WrapPanel sBtns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            Button arNowBtn = AppEnv.MakeStyledButton("🌐  تفعيل العربية الآن (ar-EG)", "#6E40C9", "#FFFFFF", 12.5, new Thickness(14, 8, 14, 8), null, 38);
+            WrapPanel sBtns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            Button arNowBtn = AppEnv.MakeStyledButton("تفعيل اللغة العربية في النظام", "#6E40C9", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
             arNowBtn.Margin = new Thickness(0, 4, 8, 4);
             arNowBtn.Click += delegate
             {
@@ -1402,12 +1236,12 @@ namespace AndroidOsX
             };
             sBtns.Children.Add(arNowBtn);
 
-            Button themeBtn = AppEnv.MakeStyledButton(pal.IsLight ? "🌙  التبديل للوضع الداكن" : "☀  التبديل للوضع الفاتح", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 38);
+            Button themeBtn = AppEnv.MakeStyledButton(pal.IsLight ? "المظهر الداكن" : "المظهر الفاتح", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 36);
             themeBtn.Margin = new Thickness(0, 4, 8, 4);
             themeBtn.Click += delegate { ToggleTheme(); };
             sBtns.Children.Add(themeBtn);
 
-            Button updBtn = AppEnv.MakeStyledButton("⟳  إدارة التحديثات", "#1F6FEB", "#FFFFFF", 12.5, new Thickness(14, 8, 14, 8), null, 38);
+            Button updBtn = AppEnv.MakeStyledButton("التحقق من التحديثات", "#1F6FEB", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
             updBtn.Margin = new Thickness(0, 4, 0, 4);
             updBtn.Click += delegate
             {
@@ -1427,7 +1261,7 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("المساعدة ومعلومات التطبيق (Help & About)", "نبذة عن التطبيق والتواصل والدعم الفني", pal));
+            sp.Children.Add(SectionHeader("مساعدة", "نبذة عن التطبيق والتواصل والدعم الفني", pal));
 
             Border infoCard = PanelCard(pal);
             StackPanel iSp = new StackPanel();

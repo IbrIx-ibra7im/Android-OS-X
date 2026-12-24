@@ -21,8 +21,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Full Emulator Controller")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.0.9.0")]
-[assembly: AssemblyFileVersion("1.0.9.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace AndroidOsX
 {
@@ -704,28 +704,32 @@ namespace AndroidOsX
     }
 
     /// <summary>
-    /// Floating three-dots trigger docked on the right side of the Android Emulator window
-    /// to open androidos_x's Arabic settings window directly.
+    /// Floating Android 17 emulator right-side vertical toolbar with quick controls
+    /// and the bottom three-dots button to open the Arabic popup settings window.
     /// </summary>
     public class ThreeDotsDockWindow : Window
     {
         private readonly Action _onOpenSettings;
+        private readonly Action _onToggleFullScreen;
         private Border _card;
         private Ellipse[] _dots = new Ellipse[3];
-        private TextBlock _caption;
+        private Border _divider1;
+        private Border _divider2;
+        private readonly List<Button> _toolButtons = new List<Button>();
         private bool _allowClose;
 
-        public ThreeDotsDockWindow(Action onOpenSettings)
+        public ThreeDotsDockWindow(Action onOpenSettings, Action onToggleFullScreen)
         {
             _onOpenSettings = onOpenSettings;
-            Title = "إعدادات androidos_x";
+            _onToggleFullScreen = onToggleFullScreen;
+            Title = "قائمة أندرويد 17";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             ShowInTaskbar = false;
             ShowActivated = false;
             ResizeMode = ResizeMode.NoResize;
-            Width = 48;
+            Width = 44;
             SizeToContent = SizeToContent.Height;
             FlowDirection = FlowDirection.RightToLeft;
 
@@ -748,28 +752,74 @@ namespace AndroidOsX
             if (_card != null)
             {
                 _card.Background = AppTheme.Brush(pal.SidebarBg);
-                _card.BorderBrush = AppTheme.Brush(pal.AccentBlue);
+                _card.BorderBrush = AppTheme.Brush(pal.CardBorder);
+            }
+            if (_divider1 != null) _divider1.Background = AppTheme.Brush(pal.CardBorder);
+            if (_divider2 != null) _divider2.Background = AppTheme.Brush(pal.CardBorder);
+            foreach (Button b in _toolButtons)
+            {
+                b.Foreground = AppTheme.Brush(pal.TextPrimary);
             }
             foreach (Ellipse dot in _dots)
             {
-                if (dot != null) dot.Fill = AppTheme.Brush(pal.TextPrimary);
+                if (dot != null) dot.Fill = AppTheme.Brush(pal.AccentBlue);
             }
-            if (_caption != null) _caption.Foreground = AppTheme.Brush(pal.AccentBlue);
+        }
+
+        private Button MakeDockIconButton(string glyph, string tip, Action onClick)
+        {
+            ThemePalette pal = AppTheme.Current;
+            Button btn = new Button
+            {
+                Content = glyph,
+                ToolTip = tip,
+                Width = 34,
+                Height = 30,
+                FontSize = 13.5,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                Margin = new Thickness(0, 1, 0, 1)
+            };
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+
+            Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.Brush(pal.NavHoverBg), "bd"));
+            tpl.Triggers.Add(hover);
+            btn.Template = tpl;
+            btn.Click += delegate { if (onClick != null) onClick(); };
+            _toolButtons.Add(btn);
+            return btn;
+        }
+
+        private static void RunKeyAsync(string keyCode)
+        {
+            ThreadPool.QueueUserWorkItem(delegate { AppEnv.RunAdb("shell input keyevent " + keyCode, 6000); });
         }
 
         private void BuildUi()
         {
             ThemePalette pal = AppTheme.Current;
+            _toolButtons.Clear();
+
             _card = new Border
             {
                 Background = AppTheme.Brush(pal.SidebarBg),
-                BorderBrush = AppTheme.Brush(pal.AccentBlue),
-                BorderThickness = new Thickness(1.5),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(5, 8, 5, 7),
-                Opacity = 0.94,
-                Cursor = Cursors.Hand,
-                ToolTip = "إعدادات المحاكي العربية (•••)"
+                Padding = new Thickness(4, 6, 4, 6),
+                Opacity = 0.96
             };
 
             StackPanel sp = new StackPanel
@@ -778,45 +828,79 @@ namespace AndroidOsX
                 HorizontalAlignment = HorizontalAlignment.Center
             };
 
+            sp.Children.Add(MakeDockIconButton("⏻", "زر الطاقة", delegate { RunKeyAsync("26"); }));
+            sp.Children.Add(MakeDockIconButton("🔊", "رفع الصوت", delegate { RunKeyAsync("24"); }));
+            sp.Children.Add(MakeDockIconButton("🔉", "خفض الصوت", delegate { RunKeyAsync("25"); }));
+            sp.Children.Add(MakeDockIconButton("↻", "تدوير الشاشة", delegate { ThreadPool.QueueUserWorkItem(delegate { AppEnv.RunEmu("rotate", 6000); }); }));
+            sp.Children.Add(MakeDockIconButton("📷", "لقطة شاشة", delegate
+            {
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "androidos_x");
+                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    AppEnv.RunEmu("screenrecord screenshot \"" + dir + "\"", 12000);
+                });
+            }));
+            sp.Children.Add(MakeDockIconButton("⛶", "تكبير / استعادة الشاشة", delegate { if (_onToggleFullScreen != null) _onToggleFullScreen(); }));
+
+            _divider1 = new Border { Height = 1, Width = 26, Background = AppTheme.Brush(pal.CardBorder), Margin = new Thickness(0, 4, 0, 4) };
+            sp.Children.Add(_divider1);
+
+            sp.Children.Add(MakeDockIconButton("◀", "رجوع", delegate { RunKeyAsync("4"); }));
+            sp.Children.Add(MakeDockIconButton("●", "الشاشة الرئيسية", delegate { RunKeyAsync("3"); }));
+            sp.Children.Add(MakeDockIconButton("▢", "التطبيقات الأخيرة", delegate { RunKeyAsync("187"); }));
+
+            _divider2 = new Border { Height = 1, Width = 26, Background = AppTheme.Brush(pal.CardBorder), Margin = new Thickness(0, 4, 0, 4) };
+            sp.Children.Add(_divider2);
+
+            Button dotsBtn = new Button
+            {
+                ToolTip = "إعدادات أندرويد 17",
+                Width = 34,
+                Height = 32,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                Margin = new Thickness(0, 1, 0, 0)
+            };
             StackPanel dotsRow = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                FlowDirection = FlowDirection.LeftToRight,
-                Margin = new Thickness(0, 1, 0, 4)
+                VerticalAlignment = VerticalAlignment.Center,
+                FlowDirection = FlowDirection.LeftToRight
             };
             for (int i = 0; i < 3; i++)
             {
                 _dots[i] = new Ellipse
                 {
-                    Width = 5.5,
-                    Height = 5.5,
-                    Fill = AppTheme.Brush(pal.TextPrimary),
+                    Width = 5,
+                    Height = 5,
+                    Fill = AppTheme.Brush(pal.AccentBlue),
                     Margin = new Thickness(1.5, 0, 1.5, 0)
                 };
                 dotsRow.Children.Add(_dots[i]);
             }
+            dotsBtn.Content = dotsRow;
 
-            _caption = new TextBlock
-            {
-                Text = "إعدادات",
-                FontSize = 9.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = AppTheme.Brush(pal.AccentBlue),
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
+            ControlTemplate dtpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory dbd = new FrameworkElementFactory(typeof(Border));
+            dbd.Name = "dbd";
+            dbd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            dbd.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            FrameworkElementFactory dcp = new FrameworkElementFactory(typeof(ContentPresenter));
+            dcp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            dcp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            dbd.AppendChild(dcp);
+            dtpl.VisualTree = dbd;
+            Trigger dhover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            dhover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.Brush(pal.NavActiveBg), "dbd"));
+            dtpl.Triggers.Add(dhover);
+            dotsBtn.Template = dtpl;
+            dotsBtn.Click += delegate { if (_onOpenSettings != null) _onOpenSettings(); };
+            sp.Children.Add(dotsBtn);
 
-            sp.Children.Add(dotsRow);
-            sp.Children.Add(_caption);
             _card.Child = sp;
-
-            _card.MouseEnter += delegate { _card.Opacity = 1.0; };
-            _card.MouseLeave += delegate { _card.Opacity = 0.94; };
-            _card.MouseLeftButtonUp += delegate
-            {
-                if (_onOpenSettings != null) _onOpenSettings();
-            };
-
             Content = _card;
         }
 
@@ -837,14 +921,13 @@ namespace AndroidOsX
 
             double scaleX, scaleY;
             AppEnv.ApplyDpiScale(out scaleX, out scaleY);
-            double emuLeft = r.Left / scaleX;
             double emuTop = r.Top / scaleY;
             double emuRight = r.Right / scaleX;
             double emuHeight = (r.Bottom - r.Top) / scaleY;
 
             Rect wa = SystemParameters.WorkArea;
-            double dockW = (ActualWidth > 10) ? ActualWidth : 48;
-            double dockH = (ActualHeight > 10) ? ActualHeight : 44;
+            double dockW = (ActualWidth > 10) ? ActualWidth : 44;
+            double dockH = (ActualHeight > 20) ? ActualHeight : 380;
 
             double targetLeft;
             if (emuRight + 8 + dockW <= wa.Right)
@@ -853,11 +936,11 @@ namespace AndroidOsX
             }
             else
             {
-                targetLeft = Math.Min(wa.Right, emuRight) - dockW - 10;
+                targetLeft = Math.Min(wa.Right, emuRight) - dockW - 8;
             }
 
-            double preferredTop = emuTop + Math.Max(46, Math.Min(120, (emuHeight - dockH) * 0.25));
-            double targetTop = Math.Max(wa.Top + 44, Math.Min(wa.Bottom - dockH - 8, preferredTop));
+            double preferredTop = emuTop + Math.Max(42, (emuHeight - dockH) * 0.5);
+            double targetTop = Math.Max(wa.Top + 40, Math.Min(wa.Bottom - dockH - 8, preferredTop));
 
             if (double.IsNaN(Left) || Math.Abs(Left - targetLeft) >= 1.0) Left = targetLeft;
             if (double.IsNaN(Top) || Math.Abs(Top - targetTop) >= 1.0) Top = targetTop;
@@ -881,14 +964,6 @@ namespace AndroidOsX
         private int _activeSectionIndex = 0;
         private readonly List<Button> _navButtons = new List<Button>();
         private ContentControl _sectionHost;
-        private Border _statusBadge;
-        private Ellipse _statusDot;
-        private TextBlock _statusText;
-        private Button _topStartBtn;
-        private Button _topStopBtn;
-        private Button _topPauseBtn;
-        private Button _topFullEmuBtn;
-        private TextBlock _footerLastLog;
         private Border _dropBanner;
         private TextBox _logBox;
 
@@ -903,44 +978,35 @@ namespace AndroidOsX
         private bool _pendingAutoMax;
         private int _autoMaxDelayTicks;
         private bool _isStatusCheckBusy;
-        private bool _isPaused;
         private bool _lastRunningState;
 
         // Shared state across section switches and theme rebuilds
         private List<string> _cachedAvds = new List<string>();
         private int _savedAvdIndex = 0;
-        private int _savedBootIndex = 0;
-        private int _savedGpuIndex = 0;
-        private bool _savedAutoMax = true;
-        private bool _savedNoSkin = true;
-        private bool _savedArabic = true;
-        private bool _savedWipe = false;
         private string _savedLogText = "";
-        private string _lastLogLine = "جاهز للتشغيل والتحكم الكامل.";
         private bool _isRecording;
         private string _recordingOutputPath = "";
 
         private readonly List<SecondaryDisplayConfig> _secondaryDisplays = new List<SecondaryDisplayConfig>();
 
-        private static readonly string[] SizeKeys = { "default", "small", "medium", "large", "fullscreen", "slider", "custom" };
-        private static readonly string[] DispKeys = { "default", "hd", "tablet", "desktop", "custom" };
+        private static readonly string[] DispKeys = { "desktop", "default", "hd", "tablet", "custom" };
 
         private static readonly string[][] NavItems = new string[][]
         {
-            new string[] { "🖥", "الشاشات والتشغيل" },
+            new string[] { "🖥", "الشاشات" },
             new string[] { "📶", "الشبكة الخلوية" },
-            new string[] { "🔋", "البطارية والطاقة" },
+            new string[] { "🔋", "البطارية" },
             new string[] { "📍", "الموقع الجغرافي" },
-            new string[] { "📞", "الهاتف والرسائل" },
-            new string[] { "🎮", "لوحة الأزرار" },
-            new string[] { "🎙", "الميكروفون والصوت" },
-            new string[] { "☝", "البصمة والأمان" },
+            new string[] { "📞", "الهاتف" },
+            new string[] { "🎮", "لوحة التوجيه" },
+            new string[] { "🎙", "الميكروفون" },
+            new string[] { "☝", "البصمة" },
             new string[] { "🧭", "المستشعرات الافتراضية" },
-            new string[] { "🐞", "السجلات والأخطاء" },
-            new string[] { "🕒", "اللقطات (Snapshots)" },
-            new string[] { "🎥", "التسجيل والتطبيقات" },
-            new string[] { "⚙", "الإعدادات والتحديثات" },
-            new string[] { "❓", "المساعدة والمعلومات" }
+            new string[] { "🐞", "تقرير الأخطاء" },
+            new string[] { "🕒", "اللقطات السريعة" },
+            new string[] { "🎥", "التسجيل والتشغيل" },
+            new string[] { "⚙", "الإعدادات" },
+            new string[] { "❓", "مساعدة" }
         };
 
         public EmulatorControlWindow() : this(false, false)
@@ -949,24 +1015,26 @@ namespace AndroidOsX
 
         public EmulatorControlWindow(bool startHidden, bool launchEmulatorNow)
         {
-            Title = "androidos_x - لوحة التحكم الكاملة";
+            Title = "إعدادات أندرويد 17 — androidos_x:5554";
             Icon = AppEnv.LoadEmbeddedIcon();
             AllowDrop = true;
             FlowDirection = FlowDirection.RightToLeft;
             FontFamily = new FontFamily("Segoe UI");
 
             Rect wa = SystemParameters.WorkArea;
-            Width = Math.Min(1200, Math.Max(780, wa.Width * 0.88));
-            Height = Math.Min(780, Math.Max(560, wa.Height * 0.88));
+            Width = Math.Min(860, Math.Max(700, wa.Width * 0.68));
+            Height = Math.Min(620, Math.Max(520, wa.Height * 0.80));
             MinWidth = 680;
-            MinHeight = 520;
+            MinHeight = 460;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            WindowState = WindowState.Maximized;
+            WindowState = WindowState.Normal;
+            Topmost = true;
 
-            _savedAutoMax = UpdateService.State.AutoApplySizeOnStart;
             BuildShell();
 
-            _dockWindow = new ThreeDotsDockWindow(delegate { ToggleArabicSettingsFromDock(); });
+            _dockWindow = new ThreeDotsDockWindow(
+                delegate { ToggleArabicSettingsFromDock(); },
+                delegate { ToggleEmulatorFullScreen(); });
             StartWatchers();
 
             DragEnter += OnDragEnterApk;
@@ -1174,13 +1242,12 @@ namespace AndroidOsX
             try
             {
                 if (!IsVisible) Show();
-                if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                 Topmost = true;
                 Activate();
-                Topmost = false;
                 IntPtr selfHwnd = new WindowInteropHelper(this).Handle;
                 if (selfHwnd != IntPtr.Zero) NativeMethods.SetForegroundWindow(selfHwnd);
-                Log("تم فتح إعدادات التطبيق العربية.");
+                Log("تم فتح إعدادات أندرويد 17 العربية.");
             }
             catch { }
         }
@@ -1199,122 +1266,11 @@ namespace AndroidOsX
             Background = AppTheme.Brush(pal.WindowBg);
             Foreground = AppTheme.Brush(pal.TextPrimary);
 
-            Grid root = new Grid { Background = AppTheme.Brush(pal.WindowBg) };
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Top Header Bar
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Sidebar + Content
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Bottom Status Bar
-
-            // ===== TOP BAR =====
-            Border topBar = new Border
-            {
-                Background = AppTheme.Brush(pal.SidebarBg),
-                BorderBrush = AppTheme.Brush(pal.CardBorder),
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(16, 10, 16, 10)
-            };
-            Grid hdr = new Grid();
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            StackPanel titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            ImageSource ico = AppEnv.LoadEmbeddedIcon();
-            if (ico != null)
-            {
-                titleRow.Children.Add(new Image
-                {
-                    Source = ico,
-                    Width = 34,
-                    Height = 34,
-                    Margin = new Thickness(0, 0, 10, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
-            StackPanel titleCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            titleCol.Children.Add(new TextBlock
-            {
-                Text = "لوحة التحكم — " + AppEnv.AppName,
-                FontSize = 16.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = AppTheme.Brush(pal.TextPrimary)
-            });
-            titleCol.Children.Add(new TextBlock
-            {
-                Text = "التحكم الكامل في محاكي أندرويد  ·  \u200ev" + UpdateConfig.CurrentVersion + "\u200e",
-                FontSize = 11,
-                Foreground = AppTheme.Brush(pal.TextMuted)
-            });
-            titleRow.Children.Add(titleCol);
-            Grid.SetColumn(titleRow, 0);
-            hdr.Children.Add(titleRow);
-
-            WrapPanel topActions = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-
-            _topStartBtn = AppEnv.MakeStyledButton("▶  تشغيل", "#238636", "#FFFFFF", 12, new Thickness(14, 6, 14, 6), null, 34);
-            _topStartBtn.Margin = new Thickness(0, 2, 6, 2);
-            _topStartBtn.Click += delegate { StartEmulator(); };
-            topActions.Children.Add(_topStartBtn);
-
-            _topPauseBtn = AppEnv.MakeStyledButton("⏸  إيقاف مؤقت", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(12, 6, 12, 6), pal.NeutralBtnBorder, 34);
-            _topPauseBtn.Margin = new Thickness(0, 2, 6, 2);
-            _topPauseBtn.IsEnabled = false;
-            _topPauseBtn.Click += delegate { TogglePauseResume(); };
-            topActions.Children.Add(_topPauseBtn);
-
-            _topStopBtn = AppEnv.MakeStyledButton("■  إيقاف", "#DA3633", "#FFFFFF", 12, new Thickness(14, 6, 14, 6), null, 34);
-            _topStopBtn.Margin = new Thickness(0, 2, 6, 2);
-            _topStopBtn.IsEnabled = false;
-            _topStopBtn.Click += delegate { StopEmulator(); };
-            topActions.Children.Add(_topStopBtn);
-
-            _topFullEmuBtn = AppEnv.MakeStyledButton("⛶  تكبير المحاكي", "#1F6FEB", "#FFFFFF", 12, new Thickness(12, 6, 12, 6), null, 34);
-            _topFullEmuBtn.ToolTip = "تكبير شاشة المحاكي بملء الشاشة / استعادة الحجم";
-            _topFullEmuBtn.Margin = new Thickness(0, 2, 10, 2);
-            _topFullEmuBtn.IsEnabled = false;
-            _topFullEmuBtn.Click += delegate { ToggleEmulatorFullScreen(); };
-            topActions.Children.Add(_topFullEmuBtn);
-
-            string themeLabel = pal.IsLight ? "🌙  داكن" : "☀  فاتح";
-            Button themeBtn = AppEnv.MakeStyledButton(themeLabel, pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(11, 6, 11, 6), pal.NeutralBtnBorder, 34);
-            themeBtn.Margin = new Thickness(0, 2, 6, 2);
-            themeBtn.Click += delegate { ToggleTheme(); };
-            topActions.Children.Add(themeBtn);
-
-            Button maxWinBtn = AppEnv.MakeStyledButton("❐", pal.NeutralBtnBg, pal.NeutralBtnFg, 13, new Thickness(10, 5, 10, 5), pal.NeutralBtnBorder, 34);
-            maxWinBtn.ToolTip = "تكبير / استعادة نافذة لوحة التحكم";
-            maxWinBtn.Margin = new Thickness(0, 2, 8, 2);
-            maxWinBtn.Click += delegate { WindowState = (WindowState == WindowState.Maximized) ? WindowState.Normal : WindowState.Maximized; };
-            topActions.Children.Add(maxWinBtn);
-
-            _statusBadge = new Border
-            {
-                Background = AppTheme.Brush(pal.StatusStoppedBg),
-                BorderBrush = AppTheme.Brush(pal.CardBorder),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(14),
-                Padding = new Thickness(12, 6, 12, 6),
-                Margin = new Thickness(0, 2, 0, 2),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            StackPanel stRow = new StackPanel { Orientation = Orientation.Horizontal };
-            _statusDot = new Ellipse { Width = 8, Height = 8, Fill = AppTheme.Brush(pal.StatusStoppedFg), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-            _statusText = new TextBlock { Text = "متوقف", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = AppTheme.Brush(pal.StatusStoppedFg) };
-            stRow.Children.Add(_statusDot);
-            stRow.Children.Add(_statusText);
-            _statusBadge.Child = stRow;
-            topActions.Children.Add(_statusBadge);
-
-            Grid.SetColumn(topActions, 1);
-            hdr.Children.Add(topActions);
-            topBar.Child = hdr;
-            Grid.SetRow(topBar, 0);
-            root.Children.Add(topBar);
-
-            // ===== MAIN AREA (SIDEBAR + CONTENT) =====
-            Grid mainArea = new Grid();
-            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
+            // Clean 2-pane popup layout matching Extended Controls
+            Grid mainArea = new Grid { Background = AppTheme.Brush(pal.WindowBg) };
+            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(206) });
             mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // Sidebar (matches Extended Controls left/RTL-right list with divider before Snapshots)
             Border sidebarBorder = new Border
             {
                 Background = AppTheme.Brush(pal.SidebarBg),
@@ -1322,18 +1278,18 @@ namespace AndroidOsX
                 BorderThickness = new Thickness(1, 0, 0, 0)
             };
             ScrollViewer navScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            StackPanel navStack = new StackPanel { Margin = new Thickness(6, 10, 6, 10) };
+            StackPanel navStack = new StackPanel { Margin = new Thickness(6, 8, 6, 8) };
             _navButtons.Clear();
 
             for (int i = 0; i < NavItems.Length; i++)
             {
-                if (i == 10) // Divider before Snapshots, just like Extended Controls
+                if (i == 10)
                 {
                     navStack.Children.Add(new Border
                     {
                         Height = 1,
                         Background = AppTheme.Brush(pal.CardBorder),
-                        Margin = new Thickness(8, 8, 8, 8)
+                        Margin = new Thickness(8, 6, 8, 6)
                     });
                 }
 
@@ -1349,9 +1305,8 @@ namespace AndroidOsX
             Grid.SetColumn(sidebarBorder, 0);
             mainArea.Children.Add(sidebarBorder);
 
-            // Right/Left Content Area
             Grid contentWrapper = new Grid { Background = AppTheme.Brush(pal.WindowBg) };
-            contentWrapper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Drop banner
+            contentWrapper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentWrapper.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             _dropBanner = new Border
@@ -1359,13 +1314,13 @@ namespace AndroidOsX
                 Background = AppTheme.Brush(pal.SuccessCardBg),
                 BorderBrush = AppTheme.Brush(pal.SuccessCardBorder),
                 BorderThickness = new Thickness(0, 0, 0, 2),
-                Padding = new Thickness(16, 8, 16, 8),
+                Padding = new Thickness(12, 6, 12, 6),
                 Visibility = Visibility.Collapsed
             };
             _dropBanner.Child = new TextBlock
             {
-                Text = "📦 أفلت ملف APK هنا لتثبيته فوراً على المحاكي عبر ADB",
-                FontSize = 13,
+                Text = "أفلت ملف APK هنا لتثبيته فوراً على المحاكي",
+                FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = AppTheme.Brush(pal.SuccessText),
                 HorizontalAlignment = HorizontalAlignment.Center
@@ -1377,7 +1332,7 @@ namespace AndroidOsX
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Padding = new Thickness(24, 20, 24, 20)
+                Padding = new Thickness(20, 16, 20, 16)
             };
             _sectionHost = new ContentControl();
             contentScroll.Content = _sectionHost;
@@ -1386,64 +1341,8 @@ namespace AndroidOsX
 
             Grid.SetColumn(contentWrapper, 1);
             mainArea.Children.Add(contentWrapper);
-            Grid.SetRow(mainArea, 1);
-            root.Children.Add(mainArea);
 
-            // ===== BOTTOM FOOTER BAR =====
-            Border footerBar = new Border
-            {
-                Background = AppTheme.Brush(pal.SidebarBg),
-                BorderBrush = AppTheme.Brush(pal.CardBorder),
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                Padding = new Thickness(16, 8, 16, 8)
-            };
-            Grid footer = new Grid();
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            _footerLastLog = new TextBlock
-            {
-                Text = _lastLogLine,
-                FontSize = 11.5,
-                Foreground = AppTheme.Brush(pal.TextMuted),
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 0, 12, 0)
-            };
-            Grid.SetColumn(_footerLastLog, 0);
-            footer.Children.Add(_footerLastLog);
-
-            StackPanel fBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            Button quickApkBtn = AppEnv.MakeStyledButton("📦  تثبيت APK", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(12, 5, 12, 5), pal.NeutralBtnBorder, 32);
-            quickApkBtn.Margin = new Thickness(0, 0, 8, 0);
-            quickApkBtn.Click += delegate { BrowseApks(); };
-            fBtns.Children.Add(quickApkBtn);
-
-            StackPanel waContent = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight };
-            waContent.Children.Add(AppEnv.MakeWhatsAppIcon(17));
-            waContent.Children.Add(new TextBlock
-            {
-                Text = "  " + AppEnv.WhatsAppDisplay,
-                Foreground = AppTheme.Brush(pal.WhatsAppBtnFg),
-                FontWeight = FontWeights.Bold,
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            Button waBtn = AppEnv.MakeStyledButton(waContent, pal.WhatsAppBtnBg, pal.WhatsAppBtnFg, 12, new Thickness(12, 5, 12, 5), pal.WhatsAppBorder, 32);
-            waBtn.Click += delegate
-            {
-                AppEnv.OpenWhatsApp();
-                Log("Opened WhatsApp contact.");
-            };
-            fBtns.Children.Add(waBtn);
-
-            Grid.SetColumn(fBtns, 1);
-            footer.Children.Add(fBtns);
-            footerBar.Child = footer;
-            Grid.SetRow(footerBar, 2);
-            root.Children.Add(footerBar);
-
-            Content = root;
+            Content = mainArea;
             RenderActiveSection();
         }
 
@@ -1474,7 +1373,7 @@ namespace AndroidOsX
                 Content = row,
                 Background = AppTheme.Brush(active ? pal.NavActiveBg : "Transparent"),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(10, 9, 10, 9),
+                Padding = new Thickness(10, 7, 10, 7),
                 Margin = new Thickness(0, 1, 0, 1),
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand
@@ -1524,9 +1423,7 @@ namespace AndroidOsX
         {
             string ts = DateTime.Now.ToString("HH:mm:ss");
             string line = "[" + ts + "] " + msg;
-            _lastLogLine = line;
             _savedLogText += line + Environment.NewLine;
-            if (_footerLastLog != null) _footerLastLog.Text = line;
             if (_logBox != null)
             {
                 _logBox.AppendText(line + Environment.NewLine);
@@ -1556,20 +1453,10 @@ namespace AndroidOsX
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _cachedAvds = avds;
-                    if (_avdCombo != null)
-                    {
-                        _avdCombo.Items.Clear();
-                        foreach (string a in avds) _avdCombo.Items.Add(a);
-                        if (_avdCombo.Items.Count > 0) _avdCombo.SelectedIndex = 0;
-                    }
                     if (avds.Count > 0)
                     {
                         _savedAvdIndex = 0;
-                        Log("Loaded " + avds.Count + " AVD(s): " + string.Join(", ", avds));
-                    }
-                    else
-                    {
-                        Log("No AVDs found.");
+                        Log("تم العثور على المحاكي: " + string.Join(", ", avds));
                     }
                     ApplyStatusToUi(_lastRunningState);
                 }));
@@ -1594,19 +1481,8 @@ namespace AndroidOsX
 
         private void ApplyStatusToUi(bool running)
         {
-            ThemePalette pal = AppTheme.Current;
             if (running)
             {
-                _statusText.Text = _isPaused ? "متوقف مؤقتاً" : "يعمل (Running)";
-                _statusText.Foreground = AppTheme.Brush(_isPaused ? pal.AccentOrange : pal.StatusRunningFg);
-                _statusDot.Fill = AppTheme.Brush(_isPaused ? pal.AccentOrange : pal.StatusRunningFg);
-                _statusBadge.Background = AppTheme.Brush(_isPaused ? pal.WarnCardBg : pal.StatusRunningBg);
-                _topStartBtn.IsEnabled = false;
-                _topPauseBtn.IsEnabled = true;
-                _topPauseBtn.Content = _isPaused ? "▶  استئناف" : "⏸  إيقاف مؤقت";
-                _topStopBtn.IsEnabled = true;
-                _topFullEmuBtn.IsEnabled = true;
-                _topFullEmuBtn.Content = AppEnv.IsEmulatorFullScreen() ? "❐  استعادة المحاكي" : "⛶  تكبير المحاكي";
                 AppEnv.EnsureEmulatorResizable();
                 if (_pendingAutoMax)
                 {
@@ -1619,17 +1495,6 @@ namespace AndroidOsX
             }
             else
             {
-                _isPaused = false;
-                _statusText.Text = "متوقف (Stopped)";
-                _statusText.Foreground = AppTheme.Brush(pal.StatusStoppedFg);
-                _statusDot.Fill = AppTheme.Brush(pal.StatusStoppedFg);
-                _statusBadge.Background = AppTheme.Brush(pal.StatusStoppedBg);
-                _topStartBtn.IsEnabled = _cachedAvds.Count > 0;
-                _topPauseBtn.IsEnabled = false;
-                _topPauseBtn.Content = "⏸  إيقاف مؤقت";
-                _topStopBtn.IsEnabled = false;
-                _topFullEmuBtn.IsEnabled = false;
-                _topFullEmuBtn.Content = "⛶  تكبير المحاكي";
                 _pendingAutoMax = false;
             }
         }
@@ -1647,90 +1512,13 @@ namespace AndroidOsX
                 UpdateSettingsState st = UpdateService.State;
                 int gw, gh, gdpi, aw, ah;
                 AppEnv.ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
-                string preset = (st.EmulatorSizePreset == "fullscreen" || (st.EmulatorSizePreset == "slider" && st.EmulatorScalePercent >= 100)) ? "default" : st.EmulatorSizePreset;
-                AppEnv.ApplyEmulatorWindowSize(preset, Math.Min(92, st.EmulatorScalePercent), st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
-                _topFullEmuBtn.Content = "⛶  تكبير المحاكي";
-                Log("تمت استعادة حجم نافذة المحاكي: " + aw + "x" + ah);
+                AppEnv.ApplyEmulatorWindowSize("large", 90, st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
             }
             else
             {
                 foreach (IntPtr h in hwnds) AppEnv.MaximizeEmulatorFullScreen(h);
                 AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(!UpdateService.State.AllowBuiltInEmuSettings);
-                _topFullEmuBtn.Content = "❐  استعادة المحاكي";
-                Log("تم تكبير شاشة المحاكي بملء الشاشة.");
             }
-        }
-
-        private void StartEmulator()
-        {
-            string avd = (_cachedAvds.Count > 0) ? _cachedAvds[Math.Min(_savedAvdIndex, _cachedAvds.Count - 1)] : "";
-            if (_avdCombo != null && _avdCombo.SelectedItem != null) avd = _avdCombo.SelectedItem.ToString();
-            if (string.IsNullOrWhiteSpace(avd))
-            {
-                Log("لا يوجد جهاز افتراضي (AVD) محدد للتشغيل.");
-                return;
-            }
-
-            if (_savedWipe)
-            {
-                MessageBoxResult r = MessageBox.Show(
-                    this,
-                    "هل أنت متأكد من مسح جميع بيانات المحاكي (" + avd + ") قبل التشغيل؟",
-                    "تأكيد مسح البيانات",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning);
-                if (r != MessageBoxResult.Yes) return;
-            }
-
-            UpdateSettingsState st = UpdateService.State;
-            string[] gpus = { "auto", "host", "swiftshader_indirect" };
-            string gpu = gpus[Math.Min(_savedGpuIndex, gpus.Length - 1)];
-
-            Log("Starting '" + avd + "' (" + st.EmulatorSizePreset + ")...");
-            _pendingAutoMax = _savedAutoMax;
-            _autoMaxDelayTicks = 2;
-
-            try
-            {
-                AppEnv.StartEmulatorProcess(avd, gpu, _savedBootIndex == 1, _savedNoSkin, _savedArabic, _savedWipe);
-                _savedWipe = false;
-                UpdateStatusAsync();
-            }
-            catch (Exception ex)
-            {
-                Log("Error starting emulator: " + ex.Message);
-            }
-        }
-
-        private void TogglePauseResume()
-        {
-            if (!AppEnv.IsEmulatorRunning()) return;
-            bool pauseNow = !_isPaused;
-            RunBg(pauseNow ? "Pause" : "Resume", delegate
-            {
-                string outTxt = AppEnv.RunEmu(pauseNow ? "avd pause" : "avd resume", 10000);
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    _isPaused = pauseNow;
-                    ApplyStatusToUi(true);
-                }));
-                return outTxt;
-            });
-        }
-
-        private void StopEmulator()
-        {
-            Log("Stopping emulator...");
-            RunBg("Stop", delegate
-            {
-                AppEnv.RunAdb("emu kill", 10000);
-                Thread.Sleep(600);
-                foreach (Process p in Process.GetProcessesByName("qemu-system-x86_64"))
-                {
-                    try { p.Kill(); } catch { }
-                }
-                return "Stopped";
-            });
         }
 
         private void BrowseApks()
