@@ -20,8 +20,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Full Emulator Controller")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.0.6.0")]
-[assembly: AssemblyFileVersion("1.0.6.0")]
+[assembly: AssemblyVersion("1.0.7.0")]
+[assembly: AssemblyFileVersion("1.0.7.0")]
 
 namespace AndroidOsX
 {
@@ -67,6 +67,18 @@ namespace AndroidOsX
 
         [DllImport("user32.dll")]
         public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsZoomed(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -189,9 +201,8 @@ namespace AndroidOsX
             catch { }
         }
 
-        public static List<IntPtr> FindEmulatorHwnds()
+        private static HashSet<uint> GetQemuPids()
         {
-            List<IntPtr> hwnds = new List<IntPtr>();
             HashSet<uint> qemuPids = new HashSet<uint>();
             try
             {
@@ -201,7 +212,13 @@ namespace AndroidOsX
                 }
             }
             catch { }
+            return qemuPids;
+        }
 
+        public static List<IntPtr> FindEmulatorHwnds()
+        {
+            List<IntPtr> hwnds = new List<IntPtr>();
+            HashSet<uint> qemuPids = GetQemuPids();
             if (qemuPids.Count == 0) return hwnds;
 
             NativeMethods.EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
@@ -226,7 +243,7 @@ namespace AndroidOsX
                                 NativeMethods.GetWindowText(hwnd, sb, sb.Capacity);
                                 title = sb.ToString();
                             }
-                            if (!title.Contains("Extended Controls"))
+                            if (title.IndexOf("Extended Controls", StringComparison.OrdinalIgnoreCase) < 0)
                             {
                                 hwnds.Add(hwnd);
                             }
@@ -240,36 +257,128 @@ namespace AndroidOsX
 
         public static bool IsEmulatorRunning()
         {
-            try
-            {
-                Process[] procs = Process.GetProcessesByName("qemu-system-x86_64");
-                return procs != null && procs.Length > 0;
-            }
-            catch
-            {
-                return FindEmulatorHwnds().Count > 0;
-            }
+            return GetQemuPids().Count > 0 || FindEmulatorHwnds().Count > 0;
         }
 
-        public static void EnsureEmulatorResizable()
+        public static void MaximizeEmulatorFullScreen(IntPtr hwnd)
         {
+            const int SW_RESTORE = 9;
+            NativeMethods.RECT work = new NativeMethods.RECT();
+            NativeMethods.SystemParametersInfo(0x0030, 0, ref work, 0);
+            int workW = work.Right - work.Left;
+            int workH = work.Bottom - work.Top;
+            if (NativeMethods.IsZoomed(hwnd))
+            {
+                NativeMethods.ShowWindow(hwnd, SW_RESTORE);
+            }
+            NativeMethods.MoveWindow(hwnd, work.Left, work.Top, workW, workH, true);
+            NativeMethods.SetForegroundWindow(hwnd);
+        }
+
+        public static bool IsEmulatorFullScreen()
+        {
+            NativeMethods.RECT work = new NativeMethods.RECT();
+            NativeMethods.SystemParametersInfo(0x0030, 0, ref work, 0);
+            int workW = work.Right - work.Left;
+            int workH = work.Bottom - work.Top;
+            foreach (IntPtr hwnd in FindEmulatorHwnds())
+            {
+                NativeMethods.RECT cur;
+                if (NativeMethods.GetWindowRect(hwnd, out cur))
+                {
+                    int curW = cur.Right - cur.Left;
+                    int curH = cur.Bottom - cur.Top;
+                    if (curW >= workW - 20 && curH >= workH - 20 && Math.Abs(cur.Left - work.Left) <= 10 && Math.Abs(cur.Top - work.Top) <= 10)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public static void EnforceEmulatorFullScreenAndSuppressSettings(bool suppressEmuUi)
+        {
+            const uint WM_CLOSE = 0x0010;
+            const int SW_HIDE = 0;
             const int GWL_STYLE = -16;
             const int WS_MAXIMIZEBOX = 0x00010000;
             const int WS_MINIMIZEBOX = 0x00020000;
             const int WS_THICKFRAME = 0x00040000;
             const int WS_SYSMENU = 0x00080000;
             const uint SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0020;
-            foreach (IntPtr hwnd in FindEmulatorHwnds())
+
+            HashSet<uint> qemuPids = GetQemuPids();
+            if (qemuPids.Count == 0) return;
+
+            NativeMethods.RECT work = new NativeMethods.RECT();
+            NativeMethods.SystemParametersInfo(0x0030, 0, ref work, 0);
+            int workW = work.Right - work.Left;
+            int workH = work.Bottom - work.Top;
+
+            NativeMethods.EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
             {
-                int style = NativeMethods.GetWindowLong(hwnd, GWL_STYLE);
-                int desired = style | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_THICKFRAME | WS_SYSMENU;
-                if (style != desired)
+                if (!NativeMethods.IsWindowVisible(hwnd)) return true;
+                uint pid = 0;
+                NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                if (!qemuPids.Contains(pid)) return true;
+
+                int len = NativeMethods.GetWindowTextLength(hwnd);
+                string title = "";
+                if (len > 0)
                 {
-                    NativeMethods.SetWindowLong(hwnd, GWL_STYLE, desired);
-                    NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_FLAGS);
+                    StringBuilder sb = new StringBuilder(len + 1);
+                    NativeMethods.GetWindowText(hwnd, sb, sb.Capacity);
+                    title = sb.ToString();
                 }
-                ApplyIconToEmulatorWindow(hwnd);
-            }
+
+                StringBuilder clsSb = new StringBuilder(128);
+                NativeMethods.GetClassName(hwnd, clsSb, clsSb.Capacity);
+                string cls = clsSb.ToString();
+
+                NativeMethods.RECT r;
+                NativeMethods.GetWindowRect(hwnd, out r);
+                int w = r.Right - r.Left;
+                int h = r.Bottom - r.Top;
+
+                bool isExtendedControls = title.IndexOf("Extended Controls", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isToolBar = cls.IndexOf("ToolSaveBits", StringComparison.OrdinalIgnoreCase) >= 0 || (title == "Emulator" && w > 0 && w <= 120);
+
+                if (isExtendedControls || isToolBar)
+                {
+                    if (suppressEmuUi)
+                    {
+                        if (isExtendedControls) NativeMethods.PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                        NativeMethods.ShowWindow(hwnd, SW_HIDE);
+                    }
+                    return true;
+                }
+
+                if (w > 120 && h > 120)
+                {
+                    int style = NativeMethods.GetWindowLong(hwnd, GWL_STYLE);
+                    int desired = style | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_THICKFRAME | WS_SYSMENU;
+                    if (style != desired)
+                    {
+                        NativeMethods.SetWindowLong(hwnd, GWL_STYLE, desired);
+                        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_FLAGS);
+                    }
+                    ApplyIconToEmulatorWindow(hwnd);
+
+                    bool isMaximizedAttempt = NativeMethods.IsZoomed(hwnd) || (w >= workW - 20 && h >= workH - 20);
+                    bool needsFullSnap = Math.Abs(r.Left - work.Left) > 8 || Math.Abs(r.Top - work.Top) > 8 || w < workW - 8 || h < workH - 8;
+                    if (isMaximizedAttempt && needsFullSnap)
+                    {
+                        MaximizeEmulatorFullScreen(hwnd);
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+
+        public static void EnsureEmulatorResizable()
+        {
+            EnforceEmulatorFullScreenAndSuppressSettings(!UpdateService.State.AllowBuiltInEmuSettings);
         }
 
         public static void ResolveDisplaySpec(string dispPreset, int customW, int customH, int customDpi, out int w, out int h, out int dpi)
@@ -533,11 +642,13 @@ namespace AndroidOsX
         private Button _topStartBtn;
         private Button _topStopBtn;
         private Button _topPauseBtn;
+        private Button _topFullEmuBtn;
         private TextBlock _footerLastLog;
         private Border _dropBanner;
         private TextBox _logBox;
 
         private DispatcherTimer _timer;
+        private DispatcherTimer _emuWatchTimer;
         private bool _pendingAutoMax;
         private int _autoMaxDelayTicks;
         private bool _isStatusCheckBusy;
@@ -615,6 +726,16 @@ namespace AndroidOsX
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
             _timer.Tick += delegate { UpdateStatusAsync(); };
             _timer.Start();
+
+            _emuWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+            _emuWatchTimer.Tick += delegate
+            {
+                if (_lastRunningState)
+                {
+                    AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(!UpdateService.State.AllowBuiltInEmuSettings);
+                }
+            };
+            _emuWatchTimer.Start();
 
             if (UpdateService.IsConfigured() && UpdateService.State.AutoCheckEnabled)
             {
@@ -718,10 +839,17 @@ namespace AndroidOsX
             topActions.Children.Add(_topPauseBtn);
 
             _topStopBtn = AppEnv.MakeStyledButton("■  إيقاف", "#DA3633", "#FFFFFF", 12, new Thickness(14, 6, 14, 6), null, 34);
-            _topStopBtn.Margin = new Thickness(0, 2, 10, 2);
+            _topStopBtn.Margin = new Thickness(0, 2, 6, 2);
             _topStopBtn.IsEnabled = false;
             _topStopBtn.Click += delegate { StopEmulator(); };
             topActions.Children.Add(_topStopBtn);
+
+            _topFullEmuBtn = AppEnv.MakeStyledButton("⛶  تكبير المحاكي", "#1F6FEB", "#FFFFFF", 12, new Thickness(12, 6, 12, 6), null, 34);
+            _topFullEmuBtn.ToolTip = "تكبير شاشة المحاكي بملء الشاشة / استعادة الحجم";
+            _topFullEmuBtn.Margin = new Thickness(0, 2, 10, 2);
+            _topFullEmuBtn.IsEnabled = false;
+            _topFullEmuBtn.Click += delegate { ToggleEmulatorFullScreen(); };
+            topActions.Children.Add(_topFullEmuBtn);
 
             string themeLabel = pal.IsLight ? "🌙  داكن" : "☀  فاتح";
             Button themeBtn = AppEnv.MakeStyledButton(themeLabel, pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(11, 6, 11, 6), pal.NeutralBtnBorder, 34);
@@ -729,8 +857,8 @@ namespace AndroidOsX
             themeBtn.Click += delegate { ToggleTheme(); };
             topActions.Children.Add(themeBtn);
 
-            Button maxWinBtn = AppEnv.MakeStyledButton("⛶", pal.NeutralBtnBg, pal.NeutralBtnFg, 13, new Thickness(10, 5, 10, 5), pal.NeutralBtnBorder, 34);
-            maxWinBtn.ToolTip = "تكبير / استعادة النافذة";
+            Button maxWinBtn = AppEnv.MakeStyledButton("❐", pal.NeutralBtnBg, pal.NeutralBtnFg, 13, new Thickness(10, 5, 10, 5), pal.NeutralBtnBorder, 34);
+            maxWinBtn.ToolTip = "تكبير / استعادة نافذة لوحة التحكم";
             maxWinBtn.Margin = new Thickness(0, 2, 8, 2);
             maxWinBtn.Click += delegate { WindowState = (WindowState == WindowState.Maximized) ? WindowState.Normal : WindowState.Maximized; };
             topActions.Children.Add(maxWinBtn);
@@ -1055,6 +1183,8 @@ namespace AndroidOsX
                 _topPauseBtn.IsEnabled = true;
                 _topPauseBtn.Content = _isPaused ? "▶  استئناف" : "⏸  إيقاف مؤقت";
                 _topStopBtn.IsEnabled = true;
+                _topFullEmuBtn.IsEnabled = true;
+                _topFullEmuBtn.Content = AppEnv.IsEmulatorFullScreen() ? "❐  استعادة المحاكي" : "⛶  تكبير المحاكي";
                 AppEnv.EnsureEmulatorResizable();
                 if (_pendingAutoMax)
                 {
@@ -1076,7 +1206,36 @@ namespace AndroidOsX
                 _topPauseBtn.IsEnabled = false;
                 _topPauseBtn.Content = "⏸  إيقاف مؤقت";
                 _topStopBtn.IsEnabled = false;
+                _topFullEmuBtn.IsEnabled = false;
+                _topFullEmuBtn.Content = "⛶  تكبير المحاكي";
                 _pendingAutoMax = false;
+            }
+        }
+
+        private void ToggleEmulatorFullScreen()
+        {
+            List<IntPtr> hwnds = AppEnv.FindEmulatorHwnds();
+            if (hwnds.Count == 0)
+            {
+                Log("المحاكي غير قيد التشغيل حالياً.");
+                return;
+            }
+            if (AppEnv.IsEmulatorFullScreen())
+            {
+                UpdateSettingsState st = UpdateService.State;
+                int gw, gh, gdpi, aw, ah;
+                AppEnv.ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
+                string preset = (st.EmulatorSizePreset == "fullscreen" || (st.EmulatorSizePreset == "slider" && st.EmulatorScalePercent >= 100)) ? "default" : st.EmulatorSizePreset;
+                AppEnv.ApplyEmulatorWindowSize(preset, Math.Min(92, st.EmulatorScalePercent), st.CustomEmuWidth, st.CustomEmuHeight, gw, gh, out aw, out ah);
+                _topFullEmuBtn.Content = "⛶  تكبير المحاكي";
+                Log("تمت استعادة حجم نافذة المحاكي: " + aw + "x" + ah);
+            }
+            else
+            {
+                foreach (IntPtr h in hwnds) AppEnv.MaximizeEmulatorFullScreen(h);
+                AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(!UpdateService.State.AllowBuiltInEmuSettings);
+                _topFullEmuBtn.Content = "❐  استعادة المحاكي";
+                Log("تم تكبير شاشة المحاكي بملء الشاشة.");
             }
         }
 
@@ -1334,6 +1493,7 @@ namespace AndroidOsX
                     {
                         AppEnv.EnsureEmulatorResizable();
                     }
+                    AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(!cfg.AllowBuiltInEmuSettings);
                     break;
                 }
                 Thread.Sleep(500);

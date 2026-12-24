@@ -112,6 +112,17 @@ namespace AndroidOsX.Updater
             }
         }
 
+        public static void SetAllowBuiltInEmuSettings(bool allow)
+        {
+            lock (_sync)
+            {
+                if (_state == null) _state = LoadSettingsInternal();
+                _state.AllowBuiltInEmuSettings = allow;
+                SaveSettingsInternal(_state);
+            }
+            RaiseSettingsChanged();
+        }
+
         public static void DismissVersion(string version)
         {
             lock (_sync)
