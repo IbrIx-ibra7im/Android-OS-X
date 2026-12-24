@@ -7,8 +7,8 @@ namespace AndroidOsX.Updater
     {
         public const string AppName = "androidos_x";
         public const string DeveloperName = "ibrix";
-        public const string CurrentVersion = "1.1.7";
-        public const int CurrentVersionCode = 16;
+        public const string CurrentVersion = "1.1.8";
+        public const int CurrentVersionCode = 17;
         public const bool AlwaysForceUpdates = true;
 
         // Internal update source coordinates (not exposed in UI)

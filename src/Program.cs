@@ -23,8 +23,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyCompany("ibrix")]
 [assembly: AssemblyProduct("androidos_x")]
 [assembly: AssemblyCopyright("Copyright © ibrix")]
-[assembly: AssemblyVersion("1.1.7.0")]
-[assembly: AssemblyFileVersion("1.1.7.0")]
+[assembly: AssemblyVersion("1.1.8.0")]
+[assembly: AssemblyFileVersion("1.1.8.0")]
 
 namespace AndroidOsX
 {
@@ -92,6 +92,55 @@ namespace AndroidOsX
         [DllImport("user32.dll")]
         public static extern bool IsIconic(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll")]
+        public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr WindowFromPoint(POINT Point);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
+
+        public delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr GetModuleHandle(string lpModuleName);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MSLLHOOKSTRUCT
+        {
+            public POINT pt;
+            public uint mouseData;
+            public uint flags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
         public struct MEMORYSTATUSEX
         {
@@ -117,6 +166,19 @@ namespace AndroidOsX
             public int Right;
             public int Bottom;
         }
+    }
+
+    public class HomeIconInfo
+    {
+        public string Title { get; set; }
+        public string PackageName { get; set; }
+        public bool IsUserApp { get; set; }
+        public int Left { get; set; }
+        public int Top { get; set; }
+        public int Right { get; set; }
+        public int Bottom { get; set; }
+        public int CenterX { get { return (Left + Right) / 2; } }
+        public int CenterY { get { return (Top + Bottom) / 2; } }
     }
 
     public class SecondaryDisplayConfig
@@ -548,7 +610,8 @@ namespace AndroidOsX
                         string booted = RunAdb("shell getprop sys.boot_completed", 4000).Trim();
                         if (booted == "1")
                         {
-                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5\"", 8000);
+                            // Smooth animation scales + permanent 3-button Back/Home/Recents bar at bottom of all apps
+                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.threebutton; settings put secure navigation_mode 0\"", 10000);
                             return;
                         }
                         Thread.Sleep(1500);
@@ -556,6 +619,210 @@ namespace AndroidOsX
                 }
                 catch { }
             });
+        }
+
+        public static bool GetEmulatorClientScreenRect(out IntPtr mainHwnd, out NativeMethods.RECT screenClientRect)
+        {
+            mainHwnd = IntPtr.Zero;
+            screenClientRect = new NativeMethods.RECT();
+            List<IntPtr> hwnds = FindEmulatorHwnds();
+            if (hwnds.Count == 0) return false;
+            mainHwnd = hwnds[0];
+            NativeMethods.RECT cr;
+            if (!NativeMethods.GetClientRect(mainHwnd, out cr)) return false;
+            NativeMethods.POINT tl = new NativeMethods.POINT { X = 0, Y = 0 };
+            if (!NativeMethods.ClientToScreen(mainHwnd, ref tl)) return false;
+            screenClientRect = new NativeMethods.RECT
+            {
+                Left = tl.X,
+                Top = tl.Y,
+                Right = tl.X + (cr.Right - cr.Left),
+                Bottom = tl.Y + (cr.Bottom - cr.Top)
+            };
+            return (screenClientRect.Right > screenClientRect.Left) && (screenClientRect.Bottom > screenClientRect.Top);
+        }
+
+        public static bool IsPointOnEmulatorClient(NativeMethods.POINT screenPt, out IntPtr mainHwnd, out int gx, out int gy)
+        {
+            gx = 0;
+            gy = 0;
+            NativeMethods.RECT clientRect;
+            if (!GetEmulatorClientScreenRect(out mainHwnd, out clientRect)) return false;
+            if (screenPt.X < clientRect.Left || screenPt.X >= clientRect.Right || screenPt.Y < clientRect.Top || screenPt.Y >= clientRect.Bottom)
+                return false;
+
+            IntPtr winUnder = NativeMethods.WindowFromPoint(screenPt);
+            if (winUnder == IntPtr.Zero) return false;
+            IntPtr rootUnder = NativeMethods.GetAncestor(winUnder, 2); // GA_ROOT
+            if (rootUnder != mainHwnd && winUnder != mainHwnd) return false;
+
+            int cw = clientRect.Right - clientRect.Left;
+            int ch = clientRect.Bottom - clientRect.Top;
+            UpdateSettingsState st = UpdateService.State;
+            int gw, gh, gdpi;
+            ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
+            gx = Math.Max(0, Math.Min(gw - 1, (int)Math.Round(((screenPt.X - clientRect.Left) / (double)cw) * gw)));
+            gy = Math.Max(0, Math.Min(gh - 1, (int)Math.Round(((screenPt.Y - clientRect.Top) / (double)ch) * gh)));
+            return true;
+        }
+
+        public static string GuessPackageFromTitle(string title, Dictionary<string, bool> installedPkgs)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return "";
+            string t = title.Trim();
+            string tl = t.ToLowerInvariant();
+
+            string[][] exactMap = new string[][]
+            {
+                new string[] { "photos", "صور google", "صور", "google photos" },
+                new string[] { "camera", "الكاميرا" },
+                new string[] { "chrome", "كروم" },
+                new string[] { "gmail", "البريد" },
+                new string[] { "messages", "الرسائل" },
+                new string[] { "settings", "الإعدادات" },
+                new string[] { "play store", "متجر play", "متجر" },
+                new string[] { "youtube", "يوتيوب" },
+                new string[] { "maps", "الخرائط", "خرائط" },
+                new string[] { "phone", "الهاتف" },
+                new string[] { "contacts", "جهات الاتصال" },
+                new string[] { "clock", "الساعة" },
+                new string[] { "calendar", "التقويم" },
+                new string[] { "files", "الملفات" },
+                new string[] { "docs", "مستندات" },
+                new string[] { "calculator", "الحاسبة", "الآلة الحاسبة" },
+                new string[] { "music", "yt music" }
+            };
+            string[] mapPkgs = new string[]
+            {
+                "com.google.android.apps.photos",
+                "com.android.camera2",
+                "com.android.chrome",
+                "com.google.android.gm",
+                "com.google.android.apps.messaging",
+                "com.android.settings",
+                "com.android.vending",
+                "com.google.android.youtube",
+                "com.google.android.apps.maps",
+                "com.google.android.dialer",
+                "com.google.android.contacts",
+                "com.google.android.deskclock",
+                "com.google.android.calendar",
+                "com.google.android.documentsui",
+                "com.google.android.apps.docs",
+                "com.google.android.calculator",
+                "com.google.android.apps.youtube.music"
+            };
+            for (int i = 0; i < exactMap.Length && i < mapPkgs.Length; i++)
+            {
+                foreach (string alias in exactMap[i])
+                {
+                    if (string.Equals(tl, alias, StringComparison.OrdinalIgnoreCase) || tl.Contains(alias))
+                    {
+                        return mapPkgs[i];
+                    }
+                }
+            }
+
+            if (installedPkgs != null)
+            {
+                string bestPkg = "";
+                foreach (string pkg in installedPkgs.Keys)
+                {
+                    string pLower = pkg.ToLowerInvariant();
+                    string cleanTitle = tl.Replace(" ", "");
+                    if (cleanTitle.Length >= 3 && pLower.Contains(cleanTitle))
+                    {
+                        if (installedPkgs[pkg]) return pkg;
+                        if (string.IsNullOrEmpty(bestPkg)) bestPkg = pkg;
+                    }
+                }
+                if (!string.IsNullOrEmpty(bestPkg)) return bestPkg;
+            }
+            return "";
+        }
+
+        public static List<HomeIconInfo> CaptureHomeIconsFromLauncher(out bool isOnLauncher)
+        {
+            isOnLauncher = false;
+            List<HomeIconInfo> icons = new List<HomeIconInfo>();
+            try
+            {
+                if (!IsEmulatorRunning()) return icons;
+                string xml = "";
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    string dumpOut = RunAdb("shell uiautomator dump --compressed /data/local/tmp/ui_hover.xml", 4500);
+                    if (dumpOut.IndexOf("UI hierchary dumped", StringComparison.OrdinalIgnoreCase) >= 0
+                        || dumpOut.IndexOf("UI hierarchy dumped", StringComparison.OrdinalIgnoreCase) >= 0
+                        || dumpOut.IndexOf("ERROR:", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        xml = RunAdb("shell cat /data/local/tmp/ui_hover.xml", 4500);
+                        if (!string.IsNullOrEmpty(xml) && xml.IndexOf("<hierarchy", StringComparison.OrdinalIgnoreCase) >= 0) break;
+                    }
+                    Thread.Sleep(250);
+                }
+                if (string.IsNullOrEmpty(xml)) return icons;
+
+                if (xml.IndexOf("com.google.android.apps.nexuslauncher", StringComparison.OrdinalIgnoreCase) < 0)
+                    return icons;
+                // Don't match if launcher popup is already open
+                if (xml.IndexOf("popup_container", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return icons;
+
+                isOnLauncher = true;
+
+                Dictionary<string, bool> installed = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                string r3 = RunAdb("shell pm list packages -3", 4000);
+                foreach (string l in r3.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string tr = l.Trim();
+                    if (tr.StartsWith("package:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string pk = tr.Substring(8).Trim();
+                        if (!string.IsNullOrEmpty(pk)) installed[pk] = true;
+                    }
+                }
+
+                System.Text.RegularExpressions.MatchCollection mc = System.Text.RegularExpressions.Regex.Matches(xml, @"<node\b[^>]+>");
+                foreach (System.Text.RegularExpressions.Match m in mc)
+                {
+                    string tag = m.Value;
+                    if (tag.IndexOf("nexuslauncher", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (tag.IndexOf("long-clickable=\"true\"", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (tag.IndexOf("clickable=\"true\"", StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+                    System.Text.RegularExpressions.Match bm = System.Text.RegularExpressions.Regex.Match(tag, @"bounds=""\[(\d+),(\d+)\]\[(\d+),(\d+)\]""");
+                    if (!bm.Success) continue;
+                    int l = int.Parse(bm.Groups[1].Value);
+                    int t = int.Parse(bm.Groups[2].Value);
+                    int r = int.Parse(bm.Groups[3].Value);
+                    int b = int.Parse(bm.Groups[4].Value);
+                    if (r - l < 40 || b - t < 40 || r - l > 350 || b - t > 350) continue;
+
+                    System.Text.RegularExpressions.Match tm = System.Text.RegularExpressions.Regex.Match(tag, @"text=""([^""]*)""");
+                    System.Text.RegularExpressions.Match dm = System.Text.RegularExpressions.Regex.Match(tag, @"content-desc=""([^""]*)""");
+                    string label = tm.Success ? tm.Groups[1].Value : "";
+                    if (string.IsNullOrWhiteSpace(label) && dm.Success) label = dm.Groups[1].Value;
+                    if (label.StartsWith("التطبيق المتوقع:", StringComparison.OrdinalIgnoreCase))
+                        label = label.Substring("التطبيق المتوقع:".Length).Trim();
+                    if (string.IsNullOrWhiteSpace(label)) continue;
+
+                    string pkg = GuessPackageFromTitle(label, installed);
+                    bool isUser = !string.IsNullOrEmpty(pkg) && installed.ContainsKey(pkg) && installed[pkg];
+                    icons.Add(new HomeIconInfo
+                    {
+                        Title = label,
+                        PackageName = pkg,
+                        IsUserApp = isUser,
+                        Left = l,
+                        Top = t,
+                        Right = r,
+                        Bottom = b
+                    });
+                }
+            }
+            catch { }
+            return icons;
         }
 
         public static void KillEmulatorAndQemu()
@@ -755,6 +1022,8 @@ namespace AndroidOsX
                 {
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     WorkingDirectory = SdkRoot
@@ -1216,6 +1485,248 @@ namespace AndroidOsX
         }
     }
 
+    public class MouseOptionsPopupWindow : Window
+    {
+        private readonly bool _openedByHover;
+        private Border _card;
+        private readonly TextBlock _headerTitle;
+        private readonly StackPanel _appSection;
+        private readonly EmulatorControlWindow _ownerCtrl;
+        private int _guestX;
+        private int _guestY;
+        private HomeIconInfo _icon;
+
+        public bool OpenedByHover { get { return _openedByHover; } }
+        public HomeIconInfo TargetIcon { get { return _icon; } }
+
+        public MouseOptionsPopupWindow(
+            EmulatorControlWindow ownerCtrl,
+            NativeMethods.POINT screenPt,
+            int guestX,
+            int guestY,
+            HomeIconInfo matchedIcon,
+            bool openedByHover)
+        {
+            _ownerCtrl = ownerCtrl;
+            _guestX = guestX;
+            _guestY = guestY;
+            _icon = matchedIcon;
+            _openedByHover = openedByHover;
+
+            ThemePalette pal = AppTheme.Current;
+            Title = "خيارات الماوس";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ShowActivated = !openedByHover;
+            Topmost = true;
+            ResizeMode = ResizeMode.NoResize;
+            Width = 236;
+            SizeToContent = SizeToContent.Height;
+            FlowDirection = FlowDirection.RightToLeft;
+            FontFamily = new FontFamily("Segoe UI");
+
+            _card = new Border
+            {
+                Background = AppTheme.Brush(pal.SidebarBg),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8),
+                Opacity = 0.98
+            };
+
+            StackPanel root = new StackPanel();
+            _headerTitle = new TextBlock
+            {
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.Brush(pal.AccentBlue),
+                Margin = new Thickness(4, 2, 4, 6),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            root.Children.Add(_headerTitle);
+
+            _appSection = new StackPanel();
+            root.Children.Add(_appSection);
+
+            RebuildAppSection();
+
+            root.Children.Add(new Border { Height = 1, Background = AppTheme.Brush(pal.CardBorder), Margin = new Thickness(2, 4, 2, 6) });
+
+            if (!openedByHover)
+            {
+                root.Children.Add(MakeMenuRow("🖐  ضغط مطوّل على الشاشة", pal.NeutralBtnBg, pal.TextPrimary, delegate
+                {
+                    Close();
+                    ThreadPool.QueueUserWorkItem(delegate { AppEnv.RunAdb("shell input swipe " + _guestX + " " + _guestY + " " + _guestX + " " + _guestY + " 750", 6000); });
+                }));
+            }
+
+            root.Children.Add(MakeMenuRow("➕  إضافة تطبيق جديد (APK)", pal.NeutralBtnBg, pal.AccentGreen, delegate
+            {
+                Close();
+                if (_ownerCtrl != null) _ownerCtrl.InvokeAddApkFromPopup();
+            }));
+
+            root.Children.Add(MakeMenuRow("📱  إدارة التطبيقات (حذف وإضافة)", pal.NeutralBtnBg, pal.TextPrimary, delegate
+            {
+                Close();
+                if (_ownerCtrl != null) _ownerCtrl.OpenAppsSectionFromPopup();
+            }));
+
+            root.Children.Add(new Border { Height = 1, Background = AppTheme.Brush(pal.CardBorder), Margin = new Thickness(2, 4, 2, 6) });
+
+            // Bottom quick actions: Back / Home / Recents
+            Grid navGrid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            navGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            navGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            navGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            navGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            navGrid.ColumnDefinitions.Add(new ColumnDefinition());
+
+            Button bBack = AppEnv.MakeStyledButton("◀ رجوع", pal.NeutralBtnBg, pal.TextPrimary, 11, new Thickness(4, 5, 4, 5), pal.CardBorder, 28);
+            bBack.Click += delegate { Close(); ThreadPool.QueueUserWorkItem(delegate { AppEnv.RunAdb("shell input keyevent 4", 5000); }); };
+            Button bHome = AppEnv.MakeStyledButton("● الرئيسية", pal.NeutralBtnBg, pal.TextPrimary, 11, new Thickness(4, 5, 4, 5), pal.CardBorder, 28);
+            bHome.Click += delegate { Close(); ThreadPool.QueueUserWorkItem(delegate { AppEnv.RunAdb("shell input keyevent 3", 5000); }); };
+            Button bRec = AppEnv.MakeStyledButton("▢ التطبيقات", pal.NeutralBtnBg, pal.TextPrimary, 11, new Thickness(4, 5, 4, 5), pal.CardBorder, 28);
+            bRec.Click += delegate { Close(); ThreadPool.QueueUserWorkItem(delegate { AppEnv.RunAdb("shell input keyevent 187", 5000); }); };
+            Grid.SetColumn(bBack, 0); Grid.SetColumn(bHome, 2); Grid.SetColumn(bRec, 4);
+            navGrid.Children.Add(bBack); navGrid.Children.Add(bHome); navGrid.Children.Add(bRec);
+            root.Children.Add(navGrid);
+
+            Grid mediaGrid = new Grid();
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            mediaGrid.ColumnDefinitions.Add(new ColumnDefinition());
+
+            Button bCam = AppEnv.MakeStyledButton("📷 كاميرا", pal.NeutralBtnBg, pal.TextPrimary, 11, new Thickness(4, 5, 4, 5), pal.CardBorder, 28);
+            bCam.Click += delegate { Close(); ThreadPool.QueueUserWorkItem(delegate { AppEnv.OpenCameraInEmulator(); }); };
+            Button bPho = AppEnv.MakeStyledButton("🖼 صور", pal.NeutralBtnBg, pal.TextPrimary, 11, new Thickness(4, 5, 4, 5), pal.CardBorder, 28);
+            bPho.Click += delegate { Close(); ThreadPool.QueueUserWorkItem(delegate { AppEnv.OpenPhotosInEmulator(); }); };
+            Button bSet = AppEnv.MakeStyledButton("⚙ إعدادات", pal.NeutralBtnBg, pal.TextPrimary, 11, new Thickness(4, 5, 4, 5), pal.CardBorder, 28);
+            bSet.Click += delegate { Close(); if (_ownerCtrl != null) _ownerCtrl.OpenSettingsSectionFromPopup(); };
+            Grid.SetColumn(bCam, 0); Grid.SetColumn(bPho, 2); Grid.SetColumn(bSet, 4);
+            mediaGrid.Children.Add(bCam); mediaGrid.Children.Add(bPho); mediaGrid.Children.Add(bSet);
+            root.Children.Add(mediaGrid);
+
+            _card.Child = root;
+            Content = _card;
+
+            Loaded += delegate
+            {
+                double sx, sy;
+                AppEnv.ApplyDpiScale(out sx, out sy);
+                double px = screenPt.X / sx;
+                double py = screenPt.Y / sy;
+                Rect wa = SystemParameters.WorkArea;
+                double w = (ActualWidth > 10) ? ActualWidth : 236;
+                double h = (ActualHeight > 10) ? ActualHeight : 260;
+                double x = (px + 10 + w <= wa.Right) ? (px + 10) : Math.Max(wa.Left + 8, px - w - 10);
+                double y = Math.Max(wa.Top + 8, Math.Min(wa.Bottom - h - 8, py + 6));
+                Left = x;
+                Top = y;
+            };
+
+            Deactivated += delegate
+            {
+                if (!_openedByHover) Close();
+            };
+        }
+
+        public void UpdateMatchedIcon(HomeIconInfo icon)
+        {
+            _icon = icon;
+            RebuildAppSection();
+        }
+
+        private void RebuildAppSection()
+        {
+            ThemePalette pal = AppTheme.Current;
+            _appSection.Children.Clear();
+            if (_icon != null)
+            {
+                _headerTitle.Text = "📱  " + _icon.Title;
+                _appSection.Children.Add(MakeMenuRow("▶  فتح التطبيق", "#1F6FEB", "#FFFFFF", delegate
+                {
+                    int tx = _icon.CenterX;
+                    int ty = _icon.CenterY;
+                    string pkg = _icon.PackageName;
+                    Close();
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        if (!string.IsNullOrEmpty(pkg)) AppEnv.RunAdb("shell monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1", 6000);
+                        else AppEnv.RunAdb("shell input tap " + tx + " " + ty, 5000);
+                    });
+                }));
+
+                _appSection.Children.Add(MakeMenuRow("🗑  حذف / إلغاء تثبيت التطبيق", "#DA3633", "#FFFFFF", delegate
+                {
+                    HomeIconInfo target = _icon;
+                    Close();
+                    if (_ownerCtrl != null) _ownerCtrl.UninstallOrRemoveHomeIcon(target);
+                }));
+
+                _appSection.Children.Add(MakeMenuRow("ℹ  معلومات التطبيق (إعدادات)", pal.NeutralBtnBg, pal.TextPrimary, delegate
+                {
+                    HomeIconInfo target = _icon;
+                    Close();
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        if (!string.IsNullOrEmpty(target.PackageName))
+                            AppEnv.RunAdb("shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:" + target.PackageName, 8000);
+                        else
+                            AppEnv.RunAdb("shell input swipe " + target.CenterX + " " + target.CenterY + " " + target.CenterX + " " + target.CenterY + " 750", 6000);
+                    });
+                }));
+            }
+            else
+            {
+                _headerTitle.Text = "🖱  خيارات الشاشة السريعة";
+            }
+        }
+
+        private static Button MakeMenuRow(string label, string bgHex, string fgHex, Action onClick)
+        {
+            ThemePalette pal = AppTheme.Current;
+            Button btn = new Button
+            {
+                Content = label,
+                Background = AppTheme.Brush(bgHex),
+                Foreground = AppTheme.Brush(fgHex),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 2, 0, 2),
+                BorderThickness = new Thickness(1),
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
+                Cursor = Cursors.Hand
+            };
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+            bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            tpl.VisualTree = bd;
+            Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.88, "bd"));
+            tpl.Triggers.Add(hover);
+            btn.Template = tpl;
+            btn.Click += delegate { if (onClick != null) onClick(); };
+            return btn;
+        }
+    }
+
     public partial class EmulatorControlWindow : Window
     {
         private const int SectionApps = 12;
@@ -1234,7 +1745,18 @@ namespace AndroidOsX
 
         private DispatcherTimer _timer;
         private DispatcherTimer _emuWatchTimer;
+        private DispatcherTimer _hoverTimer;
         private ThreeDotsDockWindow _dockWindow;
+        private MouseOptionsPopupWindow _mousePopup;
+        private IntPtr _mouseHookHandle = IntPtr.Zero;
+        private NativeMethods.LowLevelMouseProc _mouseHookProc;
+        private NativeMethods.POINT _lastMousePt;
+        private DateTime _lastMouseMoveUtc = DateTime.UtcNow;
+        private bool _hoverTriggeredForStop;
+        private List<HomeIconInfo> _cachedHomeIcons = new List<HomeIconInfo>();
+        private DateTime _lastHomeDumpUtc = DateTime.MinValue;
+        private bool _homeDumpInProgress;
+        private DateTime _lastNavCheckUtc = DateTime.MinValue;
         private bool _allowProcessClose;
         private bool _emuWasSeenRunning;
         private bool _mandatoryUpdateLock;
@@ -1387,6 +1909,284 @@ namespace AndroidOsX
                 RefreshNotificationsFromGitHubAsync(true, true);
             };
             notifTimer.Start();
+
+            // Install low-level mouse hook & hover dwell timer for emulator context menu (right-click & hover on apps)
+            InstallMouseHook();
+            _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+            _hoverTimer.Tick += OnHoverCheckTick;
+            _hoverTimer.Start();
+        }
+
+        private void InstallMouseHook()
+        {
+            if (_mouseHookHandle != IntPtr.Zero) return;
+            try
+            {
+                _mouseHookProc = MouseHookCallback;
+                using (Process curProc = Process.GetCurrentProcess())
+                using (ProcessModule curMod = curProc.MainModule)
+                {
+                    IntPtr hMod = (curMod != null) ? NativeMethods.GetModuleHandle(curMod.ModuleName) : IntPtr.Zero;
+                    _mouseHookHandle = NativeMethods.SetWindowsHookEx(14, _mouseHookProc, hMod, 0);
+                }
+            }
+            catch { }
+        }
+
+        private void UninstallMouseHook()
+        {
+            if (_mouseHookHandle != IntPtr.Zero)
+            {
+                try { NativeMethods.UnhookWindowsHookEx(_mouseHookHandle); } catch { }
+                _mouseHookHandle = IntPtr.Zero;
+            }
+        }
+
+        private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                int msg = wParam.ToInt32();
+                NativeMethods.MSLLHOOKSTRUCT hs = (NativeMethods.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(NativeMethods.MSLLHOOKSTRUCT));
+                if (msg == 0x0200) // WM_MOUSEMOVE
+                {
+                    if (Math.Abs(hs.pt.X - _lastMousePt.X) > 6 || Math.Abs(hs.pt.Y - _lastMousePt.Y) > 6)
+                    {
+                        _lastMousePt = hs.pt;
+                        _lastMouseMoveUtc = DateTime.UtcNow;
+                        _hoverTriggeredForStop = false;
+                    }
+                }
+                else if (msg == 0x0201) // WM_LBUTTONDOWN
+                {
+                    _lastMouseMoveUtc = DateTime.UtcNow;
+                    _hoverTriggeredForStop = true;
+                    MouseOptionsPopupWindow mp = _mousePopup;
+                    if (mp != null)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate { DismissMousePopupIfPointOutside(hs.pt); }));
+                    }
+                }
+                else if (msg == 0x0204 || msg == 0x0205) // WM_RBUTTONDOWN / WM_RBUTTONUP
+                {
+                    IntPtr mainHwnd;
+                    int gx, gy;
+                    if (AppEnv.IsPointOnEmulatorClient(hs.pt, out mainHwnd, out gx, out gy))
+                    {
+                        if (msg == 0x0205)
+                        {
+                            NativeMethods.POINT ptCopy = hs.pt;
+                            int capGx = gx, capGy = gy;
+                            Dispatcher.BeginInvoke(new Action(delegate { ShowMouseOptionsPopup(ptCopy, capGx, capGy, false); }));
+                        }
+                        return (IntPtr)1; // Consume right-click on emulator screen cleanly
+                    }
+                }
+            }
+            return NativeMethods.CallNextHookEx(_mouseHookHandle, nCode, wParam, lParam);
+        }
+
+        private void DismissMousePopupIfPointOutside(NativeMethods.POINT screenPt)
+        {
+            if (_mousePopup == null || !_mousePopup.IsVisible) return;
+            IntPtr h = new WindowInteropHelper(_mousePopup).Handle;
+            if (h != IntPtr.Zero)
+            {
+                NativeMethods.RECT r;
+                if (NativeMethods.GetWindowRect(h, out r))
+                {
+                    if (screenPt.X >= r.Left && screenPt.X <= r.Right && screenPt.Y >= r.Top && screenPt.Y <= r.Bottom)
+                        return;
+                }
+            }
+            try { _mousePopup.Close(); } catch { }
+            _mousePopup = null;
+        }
+
+        private void RefreshHomeIconsCacheAsync(Action onDone)
+        {
+            if (_homeDumpInProgress || !AppEnv.IsEmulatorRunning()) return;
+            _homeDumpInProgress = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool onLauncher = false;
+                List<HomeIconInfo> icons = AppEnv.CaptureHomeIconsFromLauncher(out onLauncher);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _homeDumpInProgress = false;
+                    _lastHomeDumpUtc = DateTime.UtcNow;
+                    if (onLauncher && icons.Count > 0)
+                    {
+                        _cachedHomeIcons = icons;
+                    }
+                    else if (!onLauncher)
+                    {
+                        _cachedHomeIcons = new List<HomeIconInfo>();
+                    }
+                    if (onDone != null) onDone();
+                }));
+            });
+        }
+
+        private HomeIconInfo FindCachedIconAt(int gx, int gy)
+        {
+            foreach (HomeIconInfo ic in _cachedHomeIcons)
+            {
+                if (gx >= ic.Left - 8 && gx <= ic.Right + 8 && gy >= ic.Top - 8 && gy <= ic.Bottom + 8)
+                {
+                    return ic;
+                }
+            }
+            return null;
+        }
+
+        private void OnHoverCheckTick(object sender, EventArgs e)
+        {
+            if (_mandatoryUpdateLock || !AppEnv.IsEmulatorRunning()) return;
+
+            NativeMethods.POINT pt;
+            if (!NativeMethods.GetCursorPos(out pt)) return;
+
+            // Keep hover popup open while cursor is inside the popup itself; close if cursor moves far away
+            if (_mousePopup != null && _mousePopup.IsVisible && _mousePopup.OpenedByHover)
+            {
+                IntPtr ph = new WindowInteropHelper(_mousePopup).Handle;
+                if (ph != IntPtr.Zero)
+                {
+                    NativeMethods.RECT pr;
+                    if (NativeMethods.GetWindowRect(ph, out pr))
+                    {
+                        if (pt.X >= pr.Left - 14 && pt.X <= pr.Right + 14 && pt.Y >= pr.Top - 14 && pt.Y <= pr.Bottom + 14)
+                            return;
+                    }
+                }
+                IntPtr mh;
+                int cgx, cgy;
+                if (!AppEnv.IsPointOnEmulatorClient(pt, out mh, out cgx, out cgy) ||
+                    (_mousePopup.TargetIcon != null && (cgx < _mousePopup.TargetIcon.Left - 24 || cgx > _mousePopup.TargetIcon.Right + 24 || cgy < _mousePopup.TargetIcon.Top - 24 || cgy > _mousePopup.TargetIcon.Bottom + 24)))
+                {
+                    try { _mousePopup.Close(); } catch { }
+                    _mousePopup = null;
+                }
+                return;
+            }
+
+            if (_mousePopup != null && _mousePopup.IsVisible) return;
+
+            if ((NativeMethods.GetAsyncKeyState(0x01) & 0x8000) != 0 || (NativeMethods.GetAsyncKeyState(0x02) & 0x8000) != 0)
+            {
+                _lastMouseMoveUtc = DateTime.UtcNow;
+                return;
+            }
+
+            IntPtr mainHwnd;
+            int gx, gy;
+            if (!AppEnv.IsPointOnEmulatorClient(pt, out mainHwnd, out gx, out gy)) return;
+            if (NativeMethods.GetForegroundWindow() != mainHwnd) return;
+
+            if (!_hoverTriggeredForStop && (DateTime.UtcNow - _lastMouseMoveUtc).TotalMilliseconds >= 650)
+            {
+                _hoverTriggeredForStop = true;
+                if ((DateTime.UtcNow - _lastHomeDumpUtc).TotalSeconds > 3.5)
+                {
+                    NativeMethods.POINT ptCap = pt;
+                    int gxCap = gx, gyCap = gy;
+                    RefreshHomeIconsCacheAsync(delegate
+                    {
+                        NativeMethods.POINT nowPt;
+                        NativeMethods.GetCursorPos(out nowPt);
+                        if (Math.Abs(nowPt.X - ptCap.X) <= 12 && Math.Abs(nowPt.Y - ptCap.Y) <= 12)
+                        {
+                            HomeIconInfo hit = FindCachedIconAt(gxCap, gyCap);
+                            if (hit != null) ShowMouseOptionsPopup(nowPt, gxCap, gyCap, true);
+                        }
+                    });
+                }
+                else
+                {
+                    HomeIconInfo hit = FindCachedIconAt(gx, gy);
+                    if (hit != null) ShowMouseOptionsPopup(pt, gx, gy, true);
+                }
+            }
+        }
+
+        private void ShowMouseOptionsPopup(NativeMethods.POINT screenPt, int gx, int gy, bool byHover)
+        {
+            if (_mousePopup != null)
+            {
+                try { _mousePopup.Close(); } catch { }
+                _mousePopup = null;
+            }
+            HomeIconInfo icon = FindCachedIconAt(gx, gy);
+            _mousePopup = new MouseOptionsPopupWindow(this, screenPt, gx, gy, icon, byHover);
+            _mousePopup.Closed += delegate { _mousePopup = null; };
+            _mousePopup.Show();
+
+            if ((DateTime.UtcNow - _lastHomeDumpUtc).TotalSeconds > 2.5)
+            {
+                int capGx = gx, capGy = gy;
+                MouseOptionsPopupWindow popupRef = _mousePopup;
+                RefreshHomeIconsCacheAsync(delegate
+                {
+                    if (popupRef != null && popupRef.IsVisible)
+                    {
+                        HomeIconInfo fresh = FindCachedIconAt(capGx, capGy);
+                        if (fresh != null) popupRef.UpdateMatchedIcon(fresh);
+                    }
+                });
+            }
+        }
+
+        public void InvokeAddApkFromPopup()
+        {
+            BringArabicSettingsInPlace();
+            BrowseApks();
+        }
+
+        public void OpenAppsSectionFromPopup()
+        {
+            OpenSectionFromDock(SectionApps);
+        }
+
+        public void OpenSettingsSectionFromPopup()
+        {
+            OpenSectionFromDock(SectionSettings);
+        }
+
+        public void UninstallOrRemoveHomeIcon(HomeIconInfo icon)
+        {
+            if (icon == null) return;
+            if (string.IsNullOrEmpty(icon.PackageName))
+            {
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    AppEnv.RunAdb("shell input swipe " + icon.CenterX + " " + icon.CenterY + " " + icon.CenterX + " " + icon.CenterY + " 750", 6000);
+                });
+                return;
+            }
+
+            MessageBoxResult confirm = MessageBox.Show(
+                this,
+                "هل تريد حذف / إلغاء تثبيت «" + icon.Title + "» من شاشة المحاكي؟",
+                "تأكيد الحذف",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            RunBg("UninstallIcon", delegate
+            {
+                string res = icon.IsUserApp
+                    ? AppEnv.RunAdb("uninstall " + icon.PackageName, 20000)
+                    : AppEnv.RunAdb("shell pm uninstall -k --user 0 " + icon.PackageName, 20000);
+                AppEnv.RunAdb("shell input keyevent 3", 5000);
+                _lastHomeDumpUtc = DateTime.MinValue;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    RefreshHomeIconsCacheAsync(null);
+                    if (_activeSectionIndex == SectionApps) RefreshInstalledAppsAsync();
+                }));
+                return res;
+            });
         }
 
         private void RefreshNotificationsFromGitHubAsync(bool showToastIfUnread, bool bypassCache)
@@ -1478,8 +2278,11 @@ namespace AndroidOsX
         public void ShutdownAll()
         {
             _allowProcessClose = true;
+            UninstallMouseHook();
             try
             {
+                if (_hoverTimer != null) _hoverTimer.Stop();
+                if (_mousePopup != null) _mousePopup.Close();
                 if (_emuWatchTimer != null) _emuWatchTimer.Stop();
                 if (_timer != null) _timer.Stop();
                 if (_dockWindow != null) _dockWindow.ForceClose();
@@ -1510,6 +2313,22 @@ namespace AndroidOsX
             {
                 _emuWasSeenRunning = true;
                 _stoppedTicksInDirectMode = 0;
+                if ((DateTime.UtcNow - _lastNavCheckUtc).TotalSeconds > 15)
+                {
+                    _lastNavCheckUtc = DateTime.UtcNow;
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            string nav = AppEnv.RunAdb("shell settings get secure navigation_mode", 3000).Trim();
+                            if (nav != "0")
+                            {
+                                AppEnv.RunAdb("shell \"cmd overlay enable-exclusive com.android.internal.systemui.navbar.threebutton; settings put secure navigation_mode 0\"", 8000);
+                            }
+                        }
+                        catch { }
+                    });
+                }
             }
             else if (!_mandatoryUpdateLock && (_emuWasSeenRunning || (_directLaunchUtc != DateTime.MinValue && !IsVisible && (DateTime.UtcNow - _directLaunchUtc).TotalSeconds > 20)))
             {
