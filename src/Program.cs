@@ -303,6 +303,42 @@ namespace AndroidOsX
             return new Viewbox { Width = size, Height = size, Child = c };
         }
 
+        public static Viewbox MakeGmailIcon(double size)
+        {
+            Canvas c = new Canvas { Width = 64, Height = 64 };
+            Border badge = new Border
+            {
+                Width = 60,
+                Height = 48,
+                Background = Brushes.White,
+                CornerRadius = new CornerRadius(8)
+            };
+            Canvas.SetLeft(badge, 2);
+            Canvas.SetTop(badge, 8);
+            c.Children.Add(badge);
+
+            Action<string, string> addStroke = delegate(string geometry, string color)
+            {
+                System.Windows.Shapes.Path stroke = new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse(geometry),
+                    Stroke = AppTheme.Brush(color),
+                    StrokeThickness = 5,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round
+                };
+                c.Children.Add(stroke);
+            };
+
+            addStroke("M11 20 L11 48", "#4285F4");
+            addStroke("M11 20 L32 36", "#EA4335");
+            addStroke("M32 36 L53 20", "#EA4335");
+            addStroke("M53 20 L53 48", "#34A853");
+            addStroke("M11 35 L25 47", "#FBBC04");
+            addStroke("M53 35 L39 47", "#4285F4");
+            return new Viewbox { Width = size, Height = size, Child = c };
+        }
+
         public static void OpenWhatsApp()
         {
             try

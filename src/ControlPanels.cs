@@ -2048,21 +2048,15 @@ namespace AndroidOsX
 
             WrapPanel wRow = new WrapPanel { Orientation = Orientation.Horizontal };
             StackPanel waContent = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight };
-            waContent.Children.Add(AppEnv.MakeWhatsAppIcon(19));
-            waContent.Children.Add(new TextBlock { Text = "  " + AppEnv.WhatsAppDisplay, Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
-            Button waBtn = AppEnv.MakeStyledButton(waContent, "#1F9D55", "#FFFFFF", 13, new Thickness(16, 8, 16, 8), null, 38);
-            waBtn.Margin = new Thickness(0, 2, 8, 2);
+            waContent.Children.Add(AppEnv.MakeWhatsAppIcon(24));
+            waContent.Children.Add(new TextBlock { Text = "تواصل عبر واتساب", Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
+            Button waBtn = AppEnv.MakeStyledButton(waContent, "#1F9D55", "#FFFFFF", 13, new Thickness(18, 9, 18, 9), null, 46);
+            waBtn.MinWidth = 220;
+            waBtn.ToolTip = "التواصل عبر واتساب";
+            waBtn.Margin = new Thickness(0, 2, 0, 2);
             waBtn.Click += delegate { AppEnv.OpenWhatsApp(); };
             wRow.Children.Add(waBtn);
 
-            Button copyBtn = AppEnv.MakeStyledButton("نسخ الرقم", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 38);
-            copyBtn.Margin = new Thickness(0, 2, 0, 2);
-            copyBtn.Click += delegate
-            {
-                Clipboard.SetText(AppEnv.WhatsAppNumber);
-                copyBtn.Content = "تم النسخ ✓";
-            };
-            wRow.Children.Add(copyBtn);
             wSp.Children.Add(wRow);
             waCard.Child = wSp;
             sp.Children.Add(waCard);
@@ -2072,19 +2066,16 @@ namespace AndroidOsX
             mSp.Children.Add(new TextBlock { Text = "التواصل عبر البريد الإلكتروني", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = AppTheme.Brush(pal.AccentBlue), Margin = new Thickness(0, 0, 0, 10) });
 
             WrapPanel mRow = new WrapPanel { Orientation = Orientation.Horizontal };
-            Button mailBtn = AppEnv.MakeStyledButton("✉  " + AppEnv.EmailAddress, "#1F6FEB", "#FFFFFF", 13, new Thickness(16, 8, 16, 8), null, 38);
-            mailBtn.Margin = new Thickness(0, 2, 8, 2);
+            StackPanel mailContent = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight };
+            mailContent.Children.Add(AppEnv.MakeGmailIcon(24));
+            mailContent.Children.Add(new TextBlock { Text = "راسلنا عبر Gmail", Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
+            Button mailBtn = AppEnv.MakeStyledButton(mailContent, "#D93025", "#FFFFFF", 13, new Thickness(18, 9, 18, 9), null, 46);
+            mailBtn.MinWidth = 220;
+            mailBtn.ToolTip = "إرسال رسالة بريد إلكتروني";
+            mailBtn.Margin = new Thickness(0, 2, 0, 2);
             mailBtn.Click += delegate { AppEnv.OpenEmail(); };
             mRow.Children.Add(mailBtn);
 
-            Button copyMailBtn = AppEnv.MakeStyledButton("نسخ البريد الإلكتروني", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 38);
-            copyMailBtn.Margin = new Thickness(0, 2, 0, 2);
-            copyMailBtn.Click += delegate
-            {
-                Clipboard.SetText(AppEnv.EmailAddress);
-                copyMailBtn.Content = "تم النسخ ✓";
-            };
-            mRow.Children.Add(copyMailBtn);
             mSp.Children.Add(mRow);
             mailCard.Child = mSp;
             sp.Children.Add(mailCard);
