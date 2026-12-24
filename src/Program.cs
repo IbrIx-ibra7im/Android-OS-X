@@ -625,7 +625,6 @@ namespace AndroidOsX
                 .Append(" -cores ").Append(cores)
                 .Append(" -memory ").Append(ramMb)
                 .Append(" -no-boot-anim -no-metrics -netdelay none -netspeed full");
-            args.Append(" -prop persist.sys.device_name=Android\\ emulator-5554");
             if (coldBoot) args.Append(" -no-snapshot-load");
             if (noSkin) args.Append(" -no-skin");
             if (arabicLocale) args.Append(" -prop persist.sys.locale=ar-EG");
@@ -3098,7 +3097,7 @@ namespace AndroidOsX
             AppEnv.GetOptimalHardwareProfile(out ramMb, out cores);
             AppEnv.UpdateAvdConfigResolution(avds[0], qgw, qgh, qgdpi);
 
-            ProcessStartInfo psi = new ProcessStartInfo(AppEnv.EmulatorExe, "-avd \"" + avds[0] + "\" -gpu host -cores " + cores + " -memory " + ramMb + " -no-boot-anim -no-metrics -netdelay none -netspeed full -no-skin -prop persist.sys.locale=ar-EG -prop persist.sys.device_name=Android\\ emulator-5554")
+            ProcessStartInfo psi = new ProcessStartInfo(AppEnv.EmulatorExe, "-avd \"" + avds[0] + "\" -gpu host -cores " + cores + " -memory " + ramMb + " -no-boot-anim -no-metrics -netdelay none -netspeed full -no-skin -prop persist.sys.locale=ar-EG")
             {
                 WorkingDirectory = AppEnv.SdkRoot,
                 UseShellExecute = false,
