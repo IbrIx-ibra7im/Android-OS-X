@@ -23,8 +23,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyCompany("ibrix")]
 [assembly: AssemblyProduct("androidos_x")]
 [assembly: AssemblyCopyright("Copyright © ibrix")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyFileVersion("1.1.2.0")]
 
 namespace AndroidOsX
 {
@@ -1104,14 +1104,10 @@ namespace AndroidOsX
                         try
                         {
                             AppUpdateInfo info = UpdateService.CheckForUpdates(false);
-                            if (info.HasUpdate && (info.IsMandatory || !UpdateService.IsVersionDismissed(info.Version)))
+                            Dispatcher.BeginInvoke(new Action(delegate
                             {
-                                Dispatcher.BeginInvoke(new Action(delegate
-                                {
-                                    UpdateDialog dlg = new UpdateDialog(this, info);
-                                    dlg.ShowDialog();
-                                }));
-                            }
+                                ApplyInlineUpdateCheckResult(info, null);
+                            }));
                         }
                         catch { }
                     });

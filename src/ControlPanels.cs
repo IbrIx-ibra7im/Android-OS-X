@@ -1199,21 +1199,163 @@ namespace AndroidOsX
             return sp;
         }
 
-        // ===== 12. SETTINGS & UPDATES =====
+        // Inline update state inside Settings section (no popup dialog)
+        private AppUpdateInfo _inlineUpdateInfo;
+        private string _inlineUpdateStatusText = "جاهز للفحص";
+        private string _inlineUpdateStatusColor;
+        private bool _inlineUpdateChecking;
+        private bool _inlineUpdateDownloading;
+        private bool _inlineUpdateReadyToInstall;
+        private string _inlineDownloadedPath = "";
+        private double _inlineDownloadPct;
+        private string _inlineDownloadDetail = "";
+        private ProgressBar _inlineDlProgressBar;
+        private TextBlock _inlineDlDetailBlock;
+        private UpdateDownloader _inlineDownloader;
+
+        private void ApplyInlineUpdateCheckResult(AppUpdateInfo info, string errorMsg)
+        {
+            ThemePalette pal = AppTheme.Current;
+            _inlineUpdateChecking = false;
+            if (!string.IsNullOrEmpty(errorMsg))
+            {
+                _inlineUpdateStatusText = errorMsg;
+                _inlineUpdateStatusColor = pal.AccentRed;
+            }
+            else if (info != null)
+            {
+                _inlineUpdateInfo = info;
+                _inlineUpdateReadyToInstall = false;
+                _inlineDownloadedPath = "";
+                if (info.HasUpdate)
+                {
+                    _inlineUpdateStatusText = info.IsMandatory
+                        ? ("يتوفر تحديث إلزامي: v" + info.Version)
+                        : ("يتوفر تحديث جديد: v" + info.Version);
+                    _inlineUpdateStatusColor = info.IsMandatory ? pal.AccentOrange : pal.AccentGreen;
+                }
+                else
+                {
+                    _inlineUpdateStatusText = "أنت تستخدم أحدث إصدار!";
+                    _inlineUpdateStatusColor = pal.AccentGreen;
+                }
+            }
+            if (_activeSectionIndex == 12) RenderActiveSection();
+        }
+
+        private void StartInlineUpdateCheck()
+        {
+            if (_inlineUpdateChecking || _inlineUpdateDownloading) return;
+            ThemePalette pal = AppTheme.Current;
+            _inlineUpdateChecking = true;
+            _inlineUpdateStatusText = "جاري فحص التحديثات...";
+            _inlineUpdateStatusColor = pal.AccentBlue;
+            if (_activeSectionIndex == 12) RenderActiveSection();
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    AppUpdateInfo info = UpdateService.CheckForUpdates(true);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ApplyInlineUpdateCheckResult(info, null);
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ApplyInlineUpdateCheckResult(null, ex.Message);
+                    }));
+                }
+            });
+        }
+
+        private void StartInlineUpdateDownload()
+        {
+            if (_inlineUpdateDownloading || _inlineUpdateInfo == null || !_inlineUpdateInfo.HasUpdate) return;
+            ThemePalette pal = AppTheme.Current;
+            _inlineUpdateDownloading = true;
+            _inlineUpdateReadyToInstall = false;
+            _inlineDownloadPct = 0;
+            _inlineDownloadDetail = "بدء التنزيل...";
+            _inlineUpdateStatusText = "جاري تنزيل التحديث...";
+            _inlineUpdateStatusColor = pal.AccentBlue;
+            if (_activeSectionIndex == 12) RenderActiveSection();
+
+            UpdateDownloader dl = new UpdateDownloader();
+            _inlineDownloader = dl;
+            dl.ProgressChanged += delegate(DownloadProgress p)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _inlineDownloadPct = p.ProgressPercent;
+                    _inlineDownloadDetail = "\u200e" + ((int)Math.Round(p.ProgressPercent)) + "%\u200e  ·  " + DownloadProgress.FormatBytesAr(p.BytesReceived) + " / " + DownloadProgress.FormatBytesAr(p.TotalBytes) + "  ·  " + p.FormatSpeedAr() + "  ·  " + p.FormatRemainingAr();
+                    if (_inlineDlProgressBar != null) _inlineDlProgressBar.Value = Math.Max(0, Math.Min(100, _inlineDownloadPct));
+                    if (_inlineDlDetailBlock != null) _inlineDlDetailBlock.Text = _inlineDownloadDetail;
+                }));
+            };
+            dl.StatusChanged += delegate(UpdateStatus st, string msg)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    ThemePalette curPal = AppTheme.Current;
+                    _inlineUpdateStatusText = msg;
+                    if (st == UpdateStatus.ReadyToInstall)
+                    {
+                        _inlineUpdateDownloading = false;
+                        _inlineUpdateReadyToInstall = true;
+                        _inlineDownloadedPath = dl.FinalFilePath ?? "";
+                        _inlineDownloadPct = 100;
+                        _inlineUpdateStatusColor = curPal.AccentGreen;
+                    }
+                    else if (st == UpdateStatus.Error || st == UpdateStatus.Cancelled)
+                    {
+                        _inlineUpdateDownloading = false;
+                        _inlineUpdateStatusColor = (st == UpdateStatus.Error) ? curPal.AccentRed : curPal.AccentOrange;
+                    }
+                    else
+                    {
+                        _inlineUpdateStatusColor = curPal.AccentBlue;
+                    }
+                    if (_activeSectionIndex == 12) RenderActiveSection();
+                }));
+            };
+
+            AppUpdateInfo targetInfo = _inlineUpdateInfo;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                dl.DownloadAndVerify(targetInfo);
+            });
+        }
+
+        private static string FormatUpdateIsoDate(string iso)
+        {
+            DateTime dt;
+            if (DateTime.TryParse(iso, null, System.Globalization.DateTimeStyles.RoundtripKind, out dt))
+            {
+                return dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+            }
+            return iso;
+        }
+
+        // ===== 12. SETTINGS & INLINE UPDATES =====
         private UIElement BuildSettingsSection()
         {
             ThemePalette pal = AppTheme.Current;
+            UpdateSettingsState st = UpdateService.State;
             StackPanel sp = new StackPanel { MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("الإعدادات", "مظهر لوحة التحكم وخيارات التشغيل والتحديثات", pal));
+            sp.Children.Add(SectionHeader("الإعدادات", "مظهر لوحة التحكم وخيارات التشغيل وفحص التحديثات", pal));
 
             Border optCard = PanelCard(pal);
             StackPanel optSp = new StackPanel();
 
-            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح الأيقونة وإظهار القائمة الجانبية لأندرويد 17", IsChecked = !UpdateService.State.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
+            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح الأيقونة وإظهار القائمة الجانبية لأندرويد 17", IsChecked = !st.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
             directLaunchChk.Checked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(false); };
             directLaunchChk.Unchecked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(true); };
 
-            CheckBox suppressEmuUiChk = new CheckBox { Content = "استخدام إعدادات أندرويد 17 العربية بدلاً من شاشة الإعدادات الإنجليزية المدمجة", IsChecked = !UpdateService.State.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentBlue), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 10) };
+            CheckBox suppressEmuUiChk = new CheckBox { Content = "استخدام إعدادات أندرويد 17 العربية بدلاً من شاشة الإعدادات الإنجليزية المدمجة", IsChecked = !st.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentBlue), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 10) };
             suppressEmuUiChk.Checked += delegate { UpdateService.SetAllowBuiltInEmuSettings(false); AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(true); };
             suppressEmuUiChk.Unchecked += delegate { UpdateService.SetAllowBuiltInEmuSettings(true); };
 
@@ -1237,22 +1379,161 @@ namespace AndroidOsX
             sBtns.Children.Add(arNowBtn);
 
             Button themeBtn = AppEnv.MakeStyledButton(pal.IsLight ? "المظهر الداكن" : "المظهر الفاتح", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 36);
-            themeBtn.Margin = new Thickness(0, 4, 8, 4);
+            themeBtn.Margin = new Thickness(0, 4, 0, 4);
             themeBtn.Click += delegate { ToggleTheme(); };
             sBtns.Children.Add(themeBtn);
-
-            Button updBtn = AppEnv.MakeStyledButton("التحقق من التحديثات", "#1F6FEB", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
-            updBtn.Margin = new Thickness(0, 4, 0, 4);
-            updBtn.Click += delegate
-            {
-                UpdateScreen screen = new UpdateScreen(this);
-                screen.ShowDialog();
-            };
-            sBtns.Children.Add(updBtn);
 
             optSp.Children.Add(sBtns);
             optCard.Child = optSp;
             sp.Children.Add(optCard);
+
+            // Inline Updates Card (Inside Settings, no extra window)
+            Border updCard = PanelCard(pal);
+            StackPanel uSp = new StackPanel();
+            uSp.Children.Add(new TextBlock
+            {
+                Text = "التحديثات",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.AccentBlue),
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            Grid infoGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            for (int r = 0; r < 4; r++) infoGrid.RowDefinitions.Add(new RowDefinition());
+
+            string lastChecked = string.IsNullOrEmpty(st.LastCheckedAt) ? "لم يتم الفحص بعد" : FormatUpdateIsoDate(st.LastCheckedAt);
+            string latestText = _inlineUpdateInfo != null
+                ? ("\u200ev" + _inlineUpdateInfo.Version + " (build " + _inlineUpdateInfo.VersionCode + ")\u200e")
+                : "—";
+            string statusHex = string.IsNullOrEmpty(_inlineUpdateStatusColor) ? pal.TextMuted : _inlineUpdateStatusColor;
+
+            Action<int, string, string, string> addInfoRow = delegate(int rowIdx, string k, string v, string colorHex)
+            {
+                TextBlock tk = new TextBlock { Text = k, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = AppTheme.Brush(pal.TextMuted), Margin = new Thickness(0, 2, 0, 2) };
+                TextBlock tv = new TextBlock { Text = v, FontSize = 12, Foreground = AppTheme.Brush(colorHex), Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap };
+                Grid.SetRow(tk, rowIdx); Grid.SetColumn(tk, 0);
+                Grid.SetRow(tv, rowIdx); Grid.SetColumn(tv, 2);
+                infoGrid.Children.Add(tk);
+                infoGrid.Children.Add(tv);
+            };
+
+            addInfoRow(0, "الإصدار الحالي:", "\u200ev" + UpdateConfig.CurrentVersion + " (build " + UpdateConfig.CurrentVersionCode + ")\u200e", pal.TextPrimary);
+            addInfoRow(1, "أحدث إصدار:", latestText, pal.AccentGreen);
+            addInfoRow(2, "آخر فحص:", lastChecked, pal.TextMuted);
+            addInfoRow(3, "الحالة:", _inlineUpdateStatusText, statusHex);
+            uSp.Children.Add(infoGrid);
+
+            _inlineDlProgressBar = null;
+            _inlineDlDetailBlock = null;
+            if (_inlineUpdateDownloading)
+            {
+                _inlineDlProgressBar = new ProgressBar
+                {
+                    Minimum = 0,
+                    Maximum = 100,
+                    Value = Math.Max(0, Math.Min(100, _inlineDownloadPct)),
+                    Height = 10,
+                    Margin = new Thickness(0, 2, 0, 4)
+                };
+                uSp.Children.Add(_inlineDlProgressBar);
+                _inlineDlDetailBlock = new TextBlock
+                {
+                    Text = _inlineDownloadDetail,
+                    FontSize = 11.5,
+                    Foreground = AppTheme.Brush(pal.TextMuted),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+                uSp.Children.Add(_inlineDlDetailBlock);
+            }
+
+            WrapPanel uBtns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 8) };
+            Button checkBtn = AppEnv.MakeStyledButton(_inlineUpdateChecking ? "جاري الفحص..." : "🔍  فحص التحديثات الآن", "#1F6FEB", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
+            checkBtn.IsEnabled = !_inlineUpdateChecking && !_inlineUpdateDownloading;
+            checkBtn.Margin = new Thickness(0, 4, 8, 4);
+            checkBtn.Click += delegate { StartInlineUpdateCheck(); };
+            uBtns.Children.Add(checkBtn);
+
+            if (_inlineUpdateReadyToInstall && !string.IsNullOrEmpty(_inlineDownloadedPath))
+            {
+                Button installBtn = AppEnv.MakeStyledButton("✓  تثبيت التحديث وإعادة التشغيل", "#238636", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
+                installBtn.Margin = new Thickness(0, 4, 8, 4);
+                installBtn.Click += delegate
+                {
+                    try { UpdateDownloader.InstallAndRestart(_inlineDownloadedPath); }
+                    catch (Exception ex) { ApplyInlineUpdateCheckResult(null, ex.Message); }
+                };
+                uBtns.Children.Add(installBtn);
+            }
+            else if (_inlineUpdateInfo != null && _inlineUpdateInfo.HasUpdate)
+            {
+                Button dlBtn = AppEnv.MakeStyledButton(_inlineUpdateDownloading ? "جاري التحميل..." : "⬇  تحميل التحديث", "#238636", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
+                dlBtn.IsEnabled = !_inlineUpdateDownloading;
+                dlBtn.Margin = new Thickness(0, 4, 8, 4);
+                dlBtn.Click += delegate { StartInlineUpdateDownload(); };
+                uBtns.Children.Add(dlBtn);
+            }
+
+            if (_inlineUpdateDownloading && _inlineDownloader != null)
+            {
+                Button cancelBtn = AppEnv.MakeStyledButton("إلغاء", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 36);
+                cancelBtn.Margin = new Thickness(0, 4, 0, 4);
+                cancelBtn.Click += delegate { if (_inlineDownloader != null) _inlineDownloader.Cancel(); };
+                uBtns.Children.Add(cancelBtn);
+            }
+            uSp.Children.Add(uBtns);
+
+            if (_inlineUpdateInfo != null && _inlineUpdateInfo.HasUpdate)
+            {
+                Border notesBox = new Border
+                {
+                    Background = AppTheme.Brush(pal.InputBg),
+                    BorderBrush = AppTheme.Brush(pal.CardBorder),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+                StackPanel nSp = new StackPanel();
+                nSp.Children.Add(new TextBlock
+                {
+                    Text = "تفاصيل الإصدار: " + _inlineUpdateInfo.Title + (_inlineUpdateInfo.FileSizeBytes > 0 ? "  ·  " + DownloadProgress.FormatBytesAr(_inlineUpdateInfo.FileSizeBytes) : ""),
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = AppTheme.Brush(pal.AccentBlue),
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
+                foreach (string note in _inlineUpdateInfo.ReleaseNotesList)
+                {
+                    nSp.Children.Add(new TextBlock
+                    {
+                        Text = "• " + note,
+                        FontSize = 11.5,
+                        Foreground = AppTheme.Brush(pal.TextSecondary),
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 1, 0, 1)
+                    });
+                }
+                notesBox.Child = nSp;
+                uSp.Children.Add(notesBox);
+            }
+
+            CheckBox autoUpdChk = new CheckBox
+            {
+                Content = "فحص التحديثات تلقائياً عند فتح التطبيق",
+                IsChecked = st.AutoCheckEnabled,
+                Foreground = AppTheme.Brush(pal.TextSecondary),
+                FontSize = 12
+            };
+            autoUpdChk.Checked += delegate { UpdateService.SetAutoCheck(true); };
+            autoUpdChk.Unchecked += delegate { UpdateService.SetAutoCheck(false); };
+            uSp.Children.Add(autoUpdChk);
+
+            updCard.Child = uSp;
+            sp.Children.Add(updCard);
             return sp;
         }
 
