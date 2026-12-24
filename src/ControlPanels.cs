@@ -2026,7 +2026,8 @@ namespace AndroidOsX
                 BorderBrush = AppTheme.Brush(pal.WhatsAppBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(16, 14, 16, 14)
+                Padding = new Thickness(16, 14, 16, 14),
+                Margin = new Thickness(0, 0, 0, 12)
             };
             StackPanel wSp = new StackPanel();
             wSp.Children.Add(new TextBlock { Text = "التواصل والدعم الفني عبر واتساب", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = AppTheme.Brush(pal.WhatsAppBtnFg), Margin = new Thickness(0, 0, 0, 10) });
@@ -2051,6 +2052,28 @@ namespace AndroidOsX
             wSp.Children.Add(wRow);
             waCard.Child = wSp;
             sp.Children.Add(waCard);
+
+            Border mailCard = PanelCard(pal);
+            StackPanel mSp = new StackPanel();
+            mSp.Children.Add(new TextBlock { Text = "التواصل عبر البريد الإلكتروني", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = AppTheme.Brush(pal.AccentBlue), Margin = new Thickness(0, 0, 0, 10) });
+
+            WrapPanel mRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            Button mailBtn = AppEnv.MakeStyledButton("✉  " + AppEnv.EmailAddress, "#1F6FEB", "#FFFFFF", 13, new Thickness(16, 8, 16, 8), null, 38);
+            mailBtn.Margin = new Thickness(0, 2, 8, 2);
+            mailBtn.Click += delegate { AppEnv.OpenEmail(); };
+            mRow.Children.Add(mailBtn);
+
+            Button copyMailBtn = AppEnv.MakeStyledButton("نسخ البريد الإلكتروني", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 38);
+            copyMailBtn.Margin = new Thickness(0, 2, 0, 2);
+            copyMailBtn.Click += delegate
+            {
+                Clipboard.SetText(AppEnv.EmailAddress);
+                copyMailBtn.Content = "تم النسخ ✓";
+            };
+            mRow.Children.Add(copyMailBtn);
+            mSp.Children.Add(mRow);
+            mailCard.Child = mSp;
+            sp.Children.Add(mailCard);
 
             return sp;
         }

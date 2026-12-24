@@ -23,8 +23,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyCompany("ibrix")]
 [assembly: AssemblyProduct("androidos_x")]
 [assembly: AssemblyCopyright("Copyright © ibrix")]
-[assembly: AssemblyVersion("1.1.6.0")]
-[assembly: AssemblyFileVersion("1.1.6.0")]
+[assembly: AssemblyVersion("1.1.7.0")]
+[assembly: AssemblyFileVersion("1.1.7.0")]
 
 namespace AndroidOsX
 {
@@ -134,6 +134,8 @@ namespace AndroidOsX
         public const string WhatsAppNumber = "249906840981";
         public const string WhatsAppDisplay = "\u200e+249906840981\u200e";
         public const string WhatsAppUrl = "https://wa.me/249906840981";
+        public const string EmailAddress = "ibrix0906@gmail.com";
+        public const string EmailUrl = "mailto:ibrix0906@gmail.com";
 
         public static readonly string SdkRoot = System.IO.Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         public static readonly string EmulatorExe = System.IO.Path.Combine(SdkRoot, "emulator", "emulator.exe");
@@ -247,6 +249,15 @@ namespace AndroidOsX
             try
             {
                 Process.Start(new ProcessStartInfo(WhatsAppUrl) { UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        public static void OpenEmail()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(EmailUrl) { UseShellExecute = true });
             }
             catch { }
         }
