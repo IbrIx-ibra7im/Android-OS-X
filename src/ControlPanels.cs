@@ -1367,6 +1367,10 @@ namespace AndroidOsX
             autoMaxChk.Checked += delegate { _savedAutoMax = true; UpdateService.SaveEmulatorSettings(UpdateService.State.EmulatorSizePreset, UpdateService.State.EmulatorScalePercent, UpdateService.State.CustomEmuWidth, UpdateService.State.CustomEmuHeight, UpdateService.State.EmulatorDisplayPreset, UpdateService.State.CustomDispWidth, UpdateService.State.CustomDispHeight, UpdateService.State.CustomDispDpi, true); };
             autoMaxChk.Unchecked += delegate { _savedAutoMax = false; UpdateService.SaveEmulatorSettings(UpdateService.State.EmulatorSizePreset, UpdateService.State.EmulatorScalePercent, UpdateService.State.CustomEmuWidth, UpdateService.State.CustomEmuHeight, UpdateService.State.EmulatorDisplayPreset, UpdateService.State.CustomDispWidth, UpdateService.State.CustomDispHeight, UpdateService.State.CustomDispDpi, false); };
 
+            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح أيقونة التطبيق وإظهار زر الثلاث نقاط (•••) يمين المحاكي", IsChecked = !UpdateService.State.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 6) };
+            directLaunchChk.Checked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(false); };
+            directLaunchChk.Unchecked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(true); };
+
             CheckBox suppressEmuUiChk = new CheckBox { Content = "إلغاء شاشة إعدادات المحاكي المدمجة والشريط الجانبي (استخدام لوحة التحكم العربية فقط)", IsChecked = !UpdateService.State.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentOrange), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 6) };
             suppressEmuUiChk.Checked += delegate { UpdateService.SetAllowBuiltInEmuSettings(false); AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(true); };
             suppressEmuUiChk.Unchecked += delegate { UpdateService.SetAllowBuiltInEmuSettings(true); };
@@ -1380,7 +1384,7 @@ namespace AndroidOsX
             CheckBox wipeChk = new CheckBox { Content = "مسح البيانات عند التشغيل القادم (-wipe-data)", IsChecked = _savedWipe, Foreground = AppTheme.Brush(pal.AccentOrange), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
             wipeChk.Checked += delegate { _savedWipe = true; }; wipeChk.Unchecked += delegate { _savedWipe = false; };
 
-            optSp.Children.Add(autoMaxChk); optSp.Children.Add(suppressEmuUiChk); optSp.Children.Add(noSkinChk); optSp.Children.Add(arabicChk); optSp.Children.Add(wipeChk);
+            optSp.Children.Add(autoMaxChk); optSp.Children.Add(directLaunchChk); optSp.Children.Add(suppressEmuUiChk); optSp.Children.Add(noSkinChk); optSp.Children.Add(arabicChk); optSp.Children.Add(wipeChk);
 
             WrapPanel sBtns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
             Button arNowBtn = AppEnv.MakeStyledButton("🌐  تفعيل العربية الآن (ar-EG)", "#6E40C9", "#FFFFFF", 12.5, new Thickness(14, 8, 14, 8), null, 38);

@@ -21,8 +21,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Full Emulator Controller")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.0.8.0")]
-[assembly: AssemblyFileVersion("1.0.8.0")]
+[assembly: AssemblyVersion("1.0.9.0")]
+[assembly: AssemblyFileVersion("1.0.9.0")]
 
 namespace AndroidOsX
 {
@@ -83,6 +83,12 @@ namespace AndroidOsX
 
         [DllImport("user32.dll")]
         public static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        public static extern bool IsIconic(IntPtr hWnd);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -205,10 +211,10 @@ namespace AndroidOsX
             catch { }
         }
 
-        private static HashSet<uint> GetQemuPids()
+        public static HashSet<uint> GetQemuPids()
         {
             HashSet<uint> qemuPids = new HashSet<uint>();
-            string[] names = { "qemu-system-x86_64", "qemu-system-aarch64", "emulator" };
+            string[] names = { "qemu-system-x86_64", "qemu-system-aarch64" };
             foreach (string procName in names)
             {
                 try
@@ -427,6 +433,44 @@ namespace AndroidOsX
                 default:
                     w = 1080; h = 2400; dpi = 420; break;
             }
+        }
+
+        public static void StartEmulatorProcess(string avd, string gpu, bool coldBoot, bool noSkin, bool arabicLocale, bool wipeData)
+        {
+            UpdateSettingsState st = UpdateService.State;
+            int gw, gh, gdpi;
+            ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
+            UpdateAvdConfigResolution(avd, gw, gh, gdpi);
+
+            StringBuilder args = new StringBuilder();
+            args.Append("-avd \"").Append(avd).Append("\" -gpu ").Append(gpu).Append(" -netdelay none -netspeed full");
+            if (coldBoot) args.Append(" -no-snapshot-load");
+            if (noSkin) args.Append(" -no-skin");
+            if (arabicLocale) args.Append(" -prop persist.sys.locale=ar-EG");
+            if (wipeData) args.Append(" -wipe-data");
+
+            ProcessStartInfo psi = new ProcessStartInfo(EmulatorExe, args.ToString())
+            {
+                WorkingDirectory = SdkRoot,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            Process.Start(psi);
+        }
+
+        public static void ApplyDpiScale(out double scaleX, out double scaleY)
+        {
+            scaleX = 1.0;
+            scaleY = 1.0;
+            try
+            {
+                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    if (g.DpiX > 0) scaleX = g.DpiX / 96.0;
+                    if (g.DpiY > 0) scaleY = g.DpiY / 96.0;
+                }
+            }
+            catch { }
         }
 
         public static bool ApplyEmulatorWindowSize(string sizePreset, int scalePercent, int customW, int customH, int guestW, int guestH, out int appliedW, out int appliedH)
@@ -659,6 +703,179 @@ namespace AndroidOsX
         }
     }
 
+    /// <summary>
+    /// Floating three-dots trigger docked on the right side of the Android Emulator window
+    /// to open androidos_x's Arabic settings window directly.
+    /// </summary>
+    public class ThreeDotsDockWindow : Window
+    {
+        private readonly Action _onOpenSettings;
+        private Border _card;
+        private Ellipse[] _dots = new Ellipse[3];
+        private TextBlock _caption;
+        private bool _allowClose;
+
+        public ThreeDotsDockWindow(Action onOpenSettings)
+        {
+            _onOpenSettings = onOpenSettings;
+            Title = "إعدادات androidos_x";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            ResizeMode = ResizeMode.NoResize;
+            Width = 48;
+            SizeToContent = SizeToContent.Height;
+            FlowDirection = FlowDirection.RightToLeft;
+
+            BuildUi();
+            Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
+            {
+                if (!_allowClose) e.Cancel = true;
+            };
+        }
+
+        public void ForceClose()
+        {
+            _allowClose = true;
+            Close();
+        }
+
+        public void ApplyTheme()
+        {
+            ThemePalette pal = AppTheme.Current;
+            if (_card != null)
+            {
+                _card.Background = AppTheme.Brush(pal.SidebarBg);
+                _card.BorderBrush = AppTheme.Brush(pal.AccentBlue);
+            }
+            foreach (Ellipse dot in _dots)
+            {
+                if (dot != null) dot.Fill = AppTheme.Brush(pal.TextPrimary);
+            }
+            if (_caption != null) _caption.Foreground = AppTheme.Brush(pal.AccentBlue);
+        }
+
+        private void BuildUi()
+        {
+            ThemePalette pal = AppTheme.Current;
+            _card = new Border
+            {
+                Background = AppTheme.Brush(pal.SidebarBg),
+                BorderBrush = AppTheme.Brush(pal.AccentBlue),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(5, 8, 5, 7),
+                Opacity = 0.94,
+                Cursor = Cursors.Hand,
+                ToolTip = "إعدادات المحاكي العربية (•••)"
+            };
+
+            StackPanel sp = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+
+            StackPanel dotsRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Thickness(0, 1, 0, 4)
+            };
+            for (int i = 0; i < 3; i++)
+            {
+                _dots[i] = new Ellipse
+                {
+                    Width = 5.5,
+                    Height = 5.5,
+                    Fill = AppTheme.Brush(pal.TextPrimary),
+                    Margin = new Thickness(1.5, 0, 1.5, 0)
+                };
+                dotsRow.Children.Add(_dots[i]);
+            }
+
+            _caption = new TextBlock
+            {
+                Text = "إعدادات",
+                FontSize = 9.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.AccentBlue),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+
+            sp.Children.Add(dotsRow);
+            sp.Children.Add(_caption);
+            _card.Child = sp;
+
+            _card.MouseEnter += delegate { _card.Opacity = 1.0; };
+            _card.MouseLeave += delegate { _card.Opacity = 0.94; };
+            _card.MouseLeftButtonUp += delegate
+            {
+                if (_onOpenSettings != null) _onOpenSettings();
+            };
+
+            Content = _card;
+        }
+
+        public void SyncToEmulator(IntPtr mainHwnd, IntPtr controlHwnd)
+        {
+            if (mainHwnd == IntPtr.Zero || !NativeMethods.IsWindowVisible(mainHwnd) || NativeMethods.IsIconic(mainHwnd))
+            {
+                if (IsVisible) Hide();
+                return;
+            }
+
+            NativeMethods.RECT r;
+            if (!NativeMethods.GetWindowRect(mainHwnd, out r))
+            {
+                if (IsVisible) Hide();
+                return;
+            }
+
+            double scaleX, scaleY;
+            AppEnv.ApplyDpiScale(out scaleX, out scaleY);
+            double emuLeft = r.Left / scaleX;
+            double emuTop = r.Top / scaleY;
+            double emuRight = r.Right / scaleX;
+            double emuHeight = (r.Bottom - r.Top) / scaleY;
+
+            Rect wa = SystemParameters.WorkArea;
+            double dockW = (ActualWidth > 10) ? ActualWidth : 48;
+            double dockH = (ActualHeight > 10) ? ActualHeight : 44;
+
+            double targetLeft;
+            if (emuRight + 8 + dockW <= wa.Right)
+            {
+                targetLeft = emuRight + 6;
+            }
+            else
+            {
+                targetLeft = Math.Min(wa.Right, emuRight) - dockW - 10;
+            }
+
+            double preferredTop = emuTop + Math.Max(46, Math.Min(120, (emuHeight - dockH) * 0.25));
+            double targetTop = Math.Max(wa.Top + 44, Math.Min(wa.Bottom - dockH - 8, preferredTop));
+
+            if (double.IsNaN(Left) || Math.Abs(Left - targetLeft) >= 1.0) Left = targetLeft;
+            if (double.IsNaN(Top) || Math.Abs(Top - targetTop) >= 1.0) Top = targetTop;
+
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            uint fgPid = 0;
+            if (fg != IntPtr.Zero) NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
+            IntPtr dockHwnd = new WindowInteropHelper(this).Handle;
+            bool activeRelated = (fg == mainHwnd)
+                || (controlHwnd != IntPtr.Zero && fg == controlHwnd)
+                || (dockHwnd != IntPtr.Zero && fg == dockHwnd)
+                || AppEnv.GetQemuPids().Contains(fgPid);
+
+            if (!IsVisible) Show();
+            if (Topmost != activeRelated) Topmost = activeRelated;
+        }
+    }
+
     public partial class EmulatorControlWindow : Window
     {
         private int _activeSectionIndex = 0;
@@ -677,6 +894,11 @@ namespace AndroidOsX
 
         private DispatcherTimer _timer;
         private DispatcherTimer _emuWatchTimer;
+        private ThreeDotsDockWindow _dockWindow;
+        private bool _allowProcessClose;
+        private bool _emuWasSeenRunning;
+        private DateTime _directLaunchUtc = DateTime.MinValue;
+        private int _stoppedTicksInDirectMode;
         private DateTime _lastExtRedirectUtc = DateTime.MinValue;
         private bool _pendingAutoMax;
         private int _autoMaxDelayTicks;
@@ -721,7 +943,11 @@ namespace AndroidOsX
             new string[] { "❓", "المساعدة والمعلومات" }
         };
 
-        public EmulatorControlWindow()
+        public EmulatorControlWindow() : this(false, false)
+        {
+        }
+
+        public EmulatorControlWindow(bool startHidden, bool launchEmulatorNow)
         {
             Title = "androidos_x - لوحة التحكم الكاملة";
             Icon = AppEnv.LoadEmbeddedIcon();
@@ -740,13 +966,29 @@ namespace AndroidOsX
             _savedAutoMax = UpdateService.State.AutoApplySizeOnStart;
             BuildShell();
 
+            _dockWindow = new ThreeDotsDockWindow(delegate { ToggleArabicSettingsFromDock(); });
+            StartWatchers();
+
             DragEnter += OnDragEnterApk;
             DragLeave += OnDragLeaveApk;
             Drop += OnDropApk;
             Loaded += OnWindowLoaded;
+            Closing += OnWindowClosing;
+
+            if (launchEmulatorNow)
+            {
+                _directLaunchUtc = DateTime.UtcNow;
+                LaunchDefaultEmulatorForDirectMode();
+            }
+
+            if (startHidden)
+            {
+                ShowInTaskbar = true;
+                Visibility = Visibility.Hidden;
+            }
         }
 
-        private void OnWindowLoaded(object sender, RoutedEventArgs e)
+        private void StartWatchers()
         {
             Log("Ready (Native WPF Extended Controller v" + UpdateConfig.CurrentVersion + ").");
             RefreshAvdsAsync();
@@ -757,23 +999,12 @@ namespace AndroidOsX
             _timer.Start();
 
             _emuWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-            _emuWatchTimer.Tick += delegate
-            {
-                bool suppress = !UpdateService.State.AllowBuiltInEmuSettings;
-                if (AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(suppress) && suppress)
-                {
-                    if ((DateTime.UtcNow - _lastExtRedirectUtc).TotalMilliseconds > 500)
-                    {
-                        _lastExtRedirectUtc = DateTime.UtcNow;
-                        BringArabicSettingsInPlace();
-                    }
-                }
-            };
+            _emuWatchTimer.Tick += OnEmuWatchTick;
             _emuWatchTimer.Start();
 
             if (UpdateService.IsConfigured() && UpdateService.State.AutoCheckEnabled)
             {
-                DispatcherTimer updTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+                DispatcherTimer updTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
                 updTimer.Tick += delegate
                 {
                     updTimer.Stop();
@@ -798,6 +1029,146 @@ namespace AndroidOsX
             }
         }
 
+        private void OnWindowLoaded(object sender, RoutedEventArgs e)
+        {
+            UpdateStatusAsync();
+        }
+
+        private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            if (!_allowProcessClose && AppEnv.IsEmulatorRunning())
+            {
+                e.Cancel = true;
+                Hide();
+                return;
+            }
+            ShutdownAll();
+        }
+
+        public void ShutdownAll()
+        {
+            _allowProcessClose = true;
+            try
+            {
+                if (_emuWatchTimer != null) _emuWatchTimer.Stop();
+                if (_timer != null) _timer.Stop();
+                if (_dockWindow != null) _dockWindow.ForceClose();
+            }
+            catch { }
+            if (Application.Current != null)
+            {
+                Application.Current.Shutdown();
+            }
+        }
+
+        private void OnEmuWatchTick(object sender, EventArgs e)
+        {
+            bool suppress = !UpdateService.State.AllowBuiltInEmuSettings;
+            if (AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(suppress) && suppress)
+            {
+                if ((DateTime.UtcNow - _lastExtRedirectUtc).TotalMilliseconds > 500)
+                {
+                    _lastExtRedirectUtc = DateTime.UtcNow;
+                    BringArabicSettingsInPlace();
+                }
+            }
+
+            List<IntPtr> hwnds = AppEnv.FindEmulatorHwnds();
+            IntPtr mainHwnd = hwnds.Count > 0 ? hwnds[0] : IntPtr.Zero;
+            bool running = mainHwnd != IntPtr.Zero || AppEnv.IsEmulatorRunning();
+            if (running)
+            {
+                _emuWasSeenRunning = true;
+                _stoppedTicksInDirectMode = 0;
+            }
+            else if (_directLaunchUtc != DateTime.MinValue && !IsVisible)
+            {
+                bool pastStartupGrace = (DateTime.UtcNow - _directLaunchUtc).TotalSeconds > 20;
+                if (_emuWasSeenRunning || pastStartupGrace)
+                {
+                    _stoppedTicksInDirectMode++;
+                    if (_stoppedTicksInDirectMode >= 12)
+                    {
+                        ShutdownAll();
+                        return;
+                    }
+                }
+            }
+
+            if (_dockWindow != null)
+            {
+                IntPtr ctrlHwnd = IsVisible ? new WindowInteropHelper(this).Handle : IntPtr.Zero;
+                _dockWindow.SyncToEmulator(mainHwnd, ctrlHwnd);
+            }
+        }
+
+        public void ToggleArabicSettingsFromDock()
+        {
+            if (IsVisible && WindowState != WindowState.Minimized && IsActive)
+            {
+                Hide();
+                return;
+            }
+            BringArabicSettingsInPlace();
+        }
+
+        public void FocusEmulatorFromSecondLaunch()
+        {
+            List<IntPtr> hwnds = AppEnv.FindEmulatorHwnds();
+            if (hwnds.Count > 0)
+            {
+                if (NativeMethods.IsIconic(hwnds[0])) NativeMethods.ShowWindow(hwnds[0], 9);
+                NativeMethods.SetForegroundWindow(hwnds[0]);
+            }
+            else if (!AppEnv.IsEmulatorRunning())
+            {
+                LaunchDefaultEmulatorForDirectMode();
+            }
+        }
+
+        private void LaunchDefaultEmulatorForDirectMode()
+        {
+            if (!File.Exists(AppEnv.EmulatorExe))
+            {
+                Show();
+                Log("لم يتم العثور على emulator.exe:\n" + AppEnv.EmulatorExe);
+                return;
+            }
+            if (AppEnv.IsEmulatorRunning())
+            {
+                FocusEmulatorFromSecondLaunch();
+                return;
+            }
+
+            _pendingAutoMax = UpdateService.State.AutoApplySizeOnStart;
+            _autoMaxDelayTicks = 2;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    List<string> avds = AppEnv.ListAvds();
+                    if (avds.Count == 0)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            Show();
+                            Log("لا يوجد أي جهاز افتراضي (AVD) معرف حالياً.");
+                        }));
+                        return;
+                    }
+                    AppEnv.StartEmulatorProcess(avds[0], "auto", false, true, true, false);
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        Show();
+                        Log("خطأ في تشغيل المحاكي: " + ex.Message);
+                    }));
+                }
+            });
+        }
+
         private void BringArabicSettingsInPlace()
         {
             try
@@ -809,7 +1180,7 @@ namespace AndroidOsX
                 Topmost = false;
                 IntPtr selfHwnd = new WindowInteropHelper(this).Handle;
                 if (selfHwnd != IntPtr.Zero) NativeMethods.SetForegroundWindow(selfHwnd);
-                Log("تم إغلاق شاشة إعدادات المحاكي المدمجة وعرض لوحة التحكم العربية مكانها.");
+                Log("تم فتح إعدادات التطبيق العربية.");
             }
             catch { }
         }
@@ -819,6 +1190,7 @@ namespace AndroidOsX
             UpdateService.SetLightMode(!UpdateService.State.LightMode);
             BuildShell();
             ApplyStatusToUi(_lastRunningState);
+            if (_dockWindow != null) _dockWindow.ApplyTheme();
         }
 
         private void BuildShell()
@@ -1311,33 +1683,16 @@ namespace AndroidOsX
             }
 
             UpdateSettingsState st = UpdateService.State;
-            int gw, gh, gdpi;
-            AppEnv.ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
-            AppEnv.UpdateAvdConfigResolution(avd, gw, gh, gdpi);
-
             string[] gpus = { "auto", "host", "swiftshader_indirect" };
             string gpu = gpus[Math.Min(_savedGpuIndex, gpus.Length - 1)];
 
-            StringBuilder args = new StringBuilder();
-            args.Append("-avd \"").Append(avd).Append("\" -gpu ").Append(gpu).Append(" -netdelay none -netspeed full");
-            if (_savedBootIndex == 1) args.Append(" -no-snapshot-load");
-            if (_savedNoSkin) args.Append(" -no-skin");
-            if (_savedArabic) args.Append(" -prop persist.sys.locale=ar-EG");
-            if (_savedWipe) args.Append(" -wipe-data");
-
-            Log("Starting '" + avd + "' (" + st.EmulatorSizePreset + ", " + gw + "x" + gh + ")...");
+            Log("Starting '" + avd + "' (" + st.EmulatorSizePreset + ")...");
             _pendingAutoMax = _savedAutoMax;
             _autoMaxDelayTicks = 2;
 
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo(AppEnv.EmulatorExe, args.ToString())
-                {
-                    WorkingDirectory = AppEnv.SdkRoot,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                Process.Start(psi);
+                AppEnv.StartEmulatorProcess(avd, gpu, _savedBootIndex == 1, _savedNoSkin, _savedArabic, _savedWipe);
                 _savedWipe = false;
                 UpdateStatusAsync();
             }
@@ -1451,6 +1806,9 @@ namespace AndroidOsX
 
     public static class Program
     {
+        private const string FocusEventName = "Local\\androidos_x_focus_v1";
+        private const string SettingsEventName = "Local\\androidos_x_settings_v1";
+
         [STAThread]
         public static void Main(string[] args)
         {
@@ -1458,12 +1816,15 @@ namespace AndroidOsX
             UpdateService.Initialize();
 
             bool quickMode = false;
+            bool forceSettings = false;
             string apkPath = "";
             if (args != null)
             {
                 foreach (string a in args)
                 {
                     if (string.Equals(a, "--quick", StringComparison.OrdinalIgnoreCase)) quickMode = true;
+                    else if (string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(a, "--panel", StringComparison.OrdinalIgnoreCase)) forceSettings = true;
                     else if (a.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) && File.Exists(a))
                     {
                         apkPath = a;
@@ -1478,8 +1839,52 @@ namespace AndroidOsX
                 return;
             }
 
-            Application app = new Application();
-            app.Run(new EmulatorControlWindow());
+            bool createdNew = false;
+            using (Mutex singleMutex = new Mutex(true, "Local\\androidos_x_single_instance_v1", out createdNew))
+            {
+                if (!createdNew)
+                {
+                    try
+                    {
+                        using (EventWaitHandle ev = EventWaitHandle.OpenExisting(forceSettings ? SettingsEventName : FocusEventName))
+                        {
+                            ev.Set();
+                        }
+                    }
+                    catch { }
+                    return;
+                }
+
+                bool directLaunch = !forceSettings && !UpdateService.State.DisableDirectEmulatorLaunch;
+                Application app = new Application();
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+                EmulatorControlWindow win = new EmulatorControlWindow(directLaunch, directLaunch);
+                app.MainWindow = win;
+
+                EventWaitHandle focusEv = new EventWaitHandle(false, EventResetMode.AutoReset, FocusEventName);
+                EventWaitHandle settingsEv = new EventWaitHandle(false, EventResetMode.AutoReset, SettingsEventName);
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    WaitHandle[] handles = new WaitHandle[] { focusEv, settingsEv };
+                    while (true)
+                    {
+                        int idx = WaitHandle.WaitAny(handles);
+                        if (app.Dispatcher.HasShutdownStarted) break;
+                        app.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (idx == 1) win.ToggleArabicSettingsFromDock();
+                            else win.FocusEmulatorFromSecondLaunch();
+                        }));
+                    }
+                });
+
+                if (!directLaunch)
+                {
+                    win.Show();
+                }
+                app.Run();
+            }
         }
 
         private static void RunQuickMode(string apkPath)

@@ -158,6 +158,7 @@ namespace AndroidOsX.Updater
         public int CustomDispDpi { get; set; }
         public bool AutoApplySizeOnStart { get; set; }
         public bool AllowBuiltInEmuSettings { get; set; }
+        public bool DisableDirectEmulatorLaunch { get; set; }
         public string DismissedVersion { get; set; }
         public string LastCheckedAt { get; set; }
         public string CachedReleaseJson { get; set; }

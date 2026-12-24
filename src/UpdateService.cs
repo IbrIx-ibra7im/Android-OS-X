@@ -123,6 +123,17 @@ namespace AndroidOsX.Updater
             RaiseSettingsChanged();
         }
 
+        public static void SetDisableDirectEmulatorLaunch(bool disable)
+        {
+            lock (_sync)
+            {
+                if (_state == null) _state = LoadSettingsInternal();
+                _state.DisableDirectEmulatorLaunch = disable;
+                SaveSettingsInternal(_state);
+            }
+            RaiseSettingsChanged();
+        }
+
         public static void DismissVersion(string version)
         {
             lock (_sync)
