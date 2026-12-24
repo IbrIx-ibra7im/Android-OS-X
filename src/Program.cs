@@ -652,7 +652,8 @@ namespace AndroidOsX
                         if (booted == "1")
                         {
                             // Prefer gesture navigation instead of the three-button navigation bar.
-                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; cmd overlay disable com.android.internal.display.cutout.emulation.hole; settings put secure navigation_mode 2\"", 10000);
+                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; settings put secure navigation_mode 2\"", 10000);
+                            DisableEmulatedCameraCutout();
                             return;
                         }
                         Thread.Sleep(1500);
@@ -660,6 +661,62 @@ namespace AndroidOsX
                 }
                 catch { }
             });
+        }
+
+        public static string DisableEmulatedCameraCutout()
+        {
+            string[] overlays =
+            {
+                "com.android.internal.display.cutout.emulation.hole",
+                "com.android.internal.emulation.pixel_7",
+                "com.android.systemui.emulation.pixel_7"
+            };
+            string overlayList = RunAdb("shell cmd overlay list", 5000);
+            if (overlayList == "Timeout"
+                || overlayList.StartsWith("Error:", StringComparison.OrdinalIgnoreCase)
+                || overlayList.StartsWith("adb:", StringComparison.OrdinalIgnoreCase)
+                || overlayList.IndexOf("error:", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return overlayList;
+            }
+
+            List<string> activeOverlays = new List<string>();
+            foreach (string overlay in overlays)
+            {
+                if (overlayList.IndexOf("[x] " + overlay, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    activeOverlays.Add(overlay);
+                }
+            }
+            if (activeOverlays.Count == 0) return "No active display cutout overlay.";
+
+            foreach (string overlay in activeOverlays)
+            {
+                string result = RunAdb("shell cmd overlay disable " + overlay, 8000);
+                if (result == "Timeout"
+                    || result.StartsWith("Error:", StringComparison.OrdinalIgnoreCase)
+                    || result.StartsWith("adb:", StringComparison.OrdinalIgnoreCase)
+                    || result.IndexOf("error:", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return result;
+                }
+            }
+            string updatedOverlayList = RunAdb("shell cmd overlay list", 5000);
+            if (updatedOverlayList == "Timeout"
+                || updatedOverlayList.StartsWith("Error:", StringComparison.OrdinalIgnoreCase)
+                || updatedOverlayList.StartsWith("adb:", StringComparison.OrdinalIgnoreCase)
+                || updatedOverlayList.IndexOf("error:", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return updatedOverlayList;
+            }
+            foreach (string overlay in activeOverlays)
+            {
+                if (updatedOverlayList.IndexOf("[x] " + overlay, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return "Failed to disable display cutout overlay: " + overlay;
+                }
+            }
+            return "Disabled display cutout overlays: " + string.Join(", ", activeOverlays.ToArray());
         }
 
         public static bool GetEmulatorClientScreenRect(out IntPtr mainHwnd, out NativeMethods.RECT screenClientRect)
@@ -2363,14 +2420,11 @@ namespace AndroidOsX
                     {
                         try
                         {
-                            string cutoutOverlays = AppEnv.RunAdb("shell cmd overlay list", 3000);
-                            if (cutoutOverlays.IndexOf("[x] com.android.internal.display.cutout.emulation.hole", StringComparison.OrdinalIgnoreCase) >= 0)
+                            string cutoutResult = AppEnv.DisableEmulatedCameraCutout();
+                            if (cutoutResult != "No active display cutout overlay."
+                                && !cutoutResult.StartsWith("Disabled display cutout overlays:", StringComparison.Ordinal))
                             {
-                                string result = AppEnv.RunAdb("shell cmd overlay disable com.android.internal.display.cutout.emulation.hole", 8000);
-                                if (result == "Timeout" || result.StartsWith("Error:", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    Dispatcher.BeginInvoke(new Action(delegate { Log("تعذّر إخفاء فتحة الكاميرا: " + result); }));
-                                }
+                                Dispatcher.BeginInvoke(new Action(delegate { Log("تعذّر إخفاء فتحة الكاميرا: " + cutoutResult); }));
                             }
 
                             string nav = AppEnv.RunAdb("shell settings get secure navigation_mode", 3000).Trim();
