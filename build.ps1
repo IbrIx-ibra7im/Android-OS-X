@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds androidos_x.exe (native single-file WPF app) and optionally generates update.json.
+    Builds Android emulator.exe (native single-file WPF app) and optionally generates update.json.
 #>
 param(
     [string]$OutDir = "dist",
@@ -14,6 +14,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
+if (-not [System.IO.Path]::IsPathRooted($OutDir)) {
+    $OutDir = Join-Path $root $OutDir
+}
 $fx = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 $csc = Join-Path $fx "csc.exe"
 $version = (Get-Content (Join-Path $root "version.txt") -Raw).Trim()
@@ -30,10 +33,10 @@ if (-not (Test-Path $OutDir)) {
     New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 }
 
-$exePath = Join-Path $OutDir "androidos_x.exe"
+$exePath = Join-Path $OutDir "Android emulator.exe"
 $icoPath = Join-Path $root "assets\emulator-play.ico"
 $logoPath = Join-Path $root "assets\ibrix-logo.png"
-$generatedVersionSource = Join-Path $env:TEMP ("androidos_x-version-" + [guid]::NewGuid().ToString("N") + ".cs")
+$generatedVersionSource = Join-Path $env:TEMP ("Android-emulator-5554-version-" + [guid]::NewGuid().ToString("N") + ".cs")
 $assemblyVersion = "$version.0"
 $versionSourceText = @"
 using System.Reflection;
@@ -102,8 +105,8 @@ if ($GenerateManifest) {
     $owner = ([regex]::Match($cfgText, 'DefaultGithubOwner\s*=\s*"([^"]+)"')).Groups[1].Value
     $repo = ([regex]::Match($cfgText, 'DefaultRepository\s*=\s*"([^"]+)"')).Groups[1].Value
 
-    if ([string]::IsNullOrWhiteSpace($Title)) { $Title = "androidos_x v$ver" }
-    if ([string]::IsNullOrWhiteSpace($Description)) { $Description = "Release v$ver of androidos_x." }
+    if ([string]::IsNullOrWhiteSpace($Title)) { $Title = "Android emulator-5554 v$ver" }
+    if ([string]::IsNullOrWhiteSpace($Description)) { $Description = "Release v$ver of Android emulator-5554." }
     if ($ReleaseNotes.Count -eq 0) { $ReleaseNotes = @("Performance improvements and bug fixes.") }
 
     $manifest = [ordered]@{
@@ -114,7 +117,7 @@ if ($GenerateManifest) {
         title = $Title
         description = $Description
         releaseNotes = $ReleaseNotes
-        windowsUrl = "https://github.com/$owner/$repo/releases/download/v$ver/androidos_x.exe"
+        windowsUrl = "https://github.com/$owner/$repo/releases/download/v$ver/Android%20emulator.exe"
         windowsSha256 = $sha256
     }
 

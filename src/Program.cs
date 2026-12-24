@@ -18,10 +18,10 @@ using System.Windows.Threading;
 using AndroidOsX.Updater;
 using WinForms = System.Windows.Forms;
 
-[assembly: AssemblyTitle("androidos_x")]
-[assembly: AssemblyDescription("androidos_x Control Panel & Full Emulator Controller")]
+[assembly: AssemblyTitle("Android emulator-5554")]
+[assembly: AssemblyDescription("Android emulator-5554 Control Panel & Full Emulator Controller")]
 [assembly: AssemblyCompany("ibrix")]
-[assembly: AssemblyProduct("androidos_x")]
+[assembly: AssemblyProduct("Android emulator-5554")]
 [assembly: AssemblyCopyright("Copyright © ibrix")]
 namespace AndroidOsX
 {
@@ -191,7 +191,7 @@ namespace AndroidOsX
 
     public static class AppEnv
     {
-        public const string AppName = "androidos_x";
+        public const string AppName = "Android emulator-5554";
         public const string DeveloperName = "ibrix";
         public const string WhatsAppNumber = "249906840981";
         public const string WhatsAppDisplay = "\u200e+249906840981\u200e";
@@ -460,7 +460,7 @@ namespace AndroidOsX
             return false;
         }
 
-        public static bool EnforceEmulatorFullScreenAndSuppressSettings(bool suppressEmuUi)
+        public static bool EnforceEmulatorFullScreenAndSuppressSettings(bool suppressEmuUi, bool snapMaximizedWindows = true)
         {
             const uint WM_CLOSE = 0x0010;
             const uint WM_SYSCOMMAND = 0x0112;
@@ -538,9 +538,9 @@ namespace AndroidOsX
 
                 if (w > 120 && h > 120)
                 {
-                    if (qemuPids.Contains(pid) && title != "androidos_x3")
+                    if (qemuPids.Contains(pid) && title != "Android emulator-5554")
                     {
-                        NativeMethods.SetWindowText(hwnd, "androidos_x3");
+                        NativeMethods.SetWindowText(hwnd, "Android emulator-5554");
                     }
 
                     int style = NativeMethods.GetWindowLong(hwnd, GWL_STYLE);
@@ -554,7 +554,7 @@ namespace AndroidOsX
 
                     bool isMaximizedAttempt = NativeMethods.IsZoomed(hwnd) || (w >= workW - 20 && h >= workH - 20);
                     bool needsFullSnap = Math.Abs(r.Left - work.Left) > 8 || Math.Abs(r.Top - work.Top) > 8 || w < workW - 8 || h < workH - 8;
-                    if (isMaximizedAttempt && needsFullSnap)
+                    if (snapMaximizedWindows && isMaximizedAttempt && needsFullSnap)
                     {
                         MaximizeEmulatorFullScreen(hwnd);
                     }
@@ -566,7 +566,7 @@ namespace AndroidOsX
 
         public static void EnsureEmulatorResizable()
         {
-            EnforceEmulatorFullScreenAndSuppressSettings(!UpdateService.State.AllowBuiltInEmuSettings);
+            EnforceEmulatorFullScreenAndSuppressSettings(!UpdateService.State.AllowBuiltInEmuSettings, false);
         }
 
         public static void ResolveDisplaySpec(string dispPreset, int customW, int customH, int customDpi, out int w, out int h, out int dpi)
@@ -625,6 +625,7 @@ namespace AndroidOsX
                 .Append(" -cores ").Append(cores)
                 .Append(" -memory ").Append(ramMb)
                 .Append(" -no-boot-anim -no-metrics -netdelay none -netspeed full");
+            args.Append(" -prop persist.sys.device_name=Android\\ emulator-5554");
             if (coldBoot) args.Append(" -no-snapshot-load");
             if (noSkin) args.Append(" -no-skin");
             if (arabicLocale) args.Append(" -prop persist.sys.locale=ar-EG");
@@ -651,6 +652,7 @@ namespace AndroidOsX
                         string booted = RunAdb("shell getprop sys.boot_completed", 4000).Trim();
                         if (booted == "1")
                         {
+                            RunAdb("shell \"setprop persist.sys.device_name 'Android emulator-5554'; settings put global device_name 'Android emulator-5554'; settings put secure bluetooth_name 'Android emulator-5554'\"", 10000);
                             // Prefer gesture navigation instead of the three-button navigation bar.
                             RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; settings put secure navigation_mode 2\"", 10000);
                             DisableEmulatedCameraCutout();
@@ -1029,6 +1031,10 @@ namespace AndroidOsX
 
             foreach (IntPtr hwnd in hwnds)
             {
+                if (NativeMethods.IsZoomed(hwnd))
+                {
+                    NativeMethods.ShowWindow(hwnd, 9);
+                }
                 int x = work.Left + Math.Max(0, (workW - targetW) / 2);
                 int y = work.Top + Math.Max(0, (workH - targetH) / 2);
                 NativeMethods.MoveWindow(hwnd, x, y, targetW, targetH, true);
@@ -1904,7 +1910,7 @@ namespace AndroidOsX
 
         public EmulatorControlWindow(bool startHidden, bool launchEmulatorNow)
         {
-            Title = "androidos_x3";
+            Title = "Android emulator-5554";
             Icon = AppEnv.LoadEmbeddedIcon();
             AllowDrop = true;
             FlowDirection = FlowDirection.RightToLeft;
@@ -3057,7 +3063,7 @@ namespace AndroidOsX
         {
             if (!File.Exists(AppEnv.EmulatorExe))
             {
-                MessageBox.Show("لم يتم العثور على emulator.exe:\n" + AppEnv.EmulatorExe, "androidos_x", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("لم يتم العثور على emulator.exe:\n" + AppEnv.EmulatorExe, AppEnv.AppName, MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
 
@@ -3065,7 +3071,7 @@ namespace AndroidOsX
             if (running && !string.IsNullOrEmpty(apkPath))
             {
                 string outText = AppEnv.RunAdb("install -r \"" + apkPath + "\"", 180000);
-                MessageBox.Show("نتيجة تثبيت " + System.IO.Path.GetFileName(apkPath) + ":\n" + outText, "androidos_x - تثبيت APK", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("نتيجة تثبيت " + System.IO.Path.GetFileName(apkPath) + ":\n" + outText, AppEnv.AppName + " - تثبيت APK", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -3081,7 +3087,7 @@ namespace AndroidOsX
             List<string> avds = AppEnv.ListAvds();
             if (avds.Count == 0)
             {
-                MessageBox.Show("لا يوجد أي جهاز افتراضي (AVD) معرف حالياً.", "androidos_x", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("لا يوجد أي جهاز افتراضي (AVD) معرف حالياً.", AppEnv.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -3092,7 +3098,7 @@ namespace AndroidOsX
             AppEnv.GetOptimalHardwareProfile(out ramMb, out cores);
             AppEnv.UpdateAvdConfigResolution(avds[0], qgw, qgh, qgdpi);
 
-            ProcessStartInfo psi = new ProcessStartInfo(AppEnv.EmulatorExe, "-avd \"" + avds[0] + "\" -gpu host -cores " + cores + " -memory " + ramMb + " -no-boot-anim -no-metrics -netdelay none -netspeed full -no-skin -prop persist.sys.locale=ar-EG")
+            ProcessStartInfo psi = new ProcessStartInfo(AppEnv.EmulatorExe, "-avd \"" + avds[0] + "\" -gpu host -cores " + cores + " -memory " + ramMb + " -no-boot-anim -no-metrics -netdelay none -netspeed full -no-skin -prop persist.sys.locale=ar-EG -prop persist.sys.device_name=Android\\ emulator-5554")
             {
                 WorkingDirectory = AppEnv.SdkRoot,
                 UseShellExecute = false,
@@ -3133,7 +3139,7 @@ namespace AndroidOsX
                     Thread.Sleep(2000);
                 }
                 string res = AppEnv.RunAdb("install -r \"" + apkPath + "\"", 180000);
-                MessageBox.Show("نتيجة تثبيت " + System.IO.Path.GetFileName(apkPath) + ":\n" + res, "androidos_x - تثبيت APK", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("نتيجة تثبيت " + System.IO.Path.GetFileName(apkPath) + ":\n" + res, AppEnv.AppName + " - تثبيت APK", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
     }

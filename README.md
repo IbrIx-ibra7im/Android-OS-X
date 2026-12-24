@@ -68,7 +68,7 @@ Android-OS-X/
 .\build.ps1 -OutDir dist -GenerateManifest
 ```
 
-يُنتج ملف `dist\androidos_x.exe` وملف `dist\update.json` متضمناً بصمة `SHA-256`.
+يُنتج ملف `dist\Android emulator.exe` وملف `dist\update.json` متضمناً بصمة `SHA-256`.
 
 ---
 
@@ -80,13 +80,13 @@ Android-OS-X/
    git tag -a v1.2.7 -m "androidos_x v1.2.7"
    git push origin main --tags
    ```
-3. يتولى سير العمل في `.github/workflows/release-windows.yml` بناء `androidos_x.exe` وملف `update.json` من رقم `version.txt`، ثم نشرهما تلقائياً في صفحة الإصدارات.
+3. يتولى سير العمل في `.github/workflows/release-windows.yml` بناء `Android emulator.exe` وملف `update.json` من رقم `version.txt`، ثم نشرهما تلقائياً في صفحة الإصدارات.
 
 ---
 
 ## متطلبات التشغيل
 
-ضع `androidos_x.exe` بجانب مجلدات المحاكي الأساسية:
+ضع `Android emulator.exe` بجانب مجلدات المحاكي الأساسية:
 - `emulator/`
 - `platform-tools/`
 - `system-images/`

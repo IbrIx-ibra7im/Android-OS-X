@@ -83,7 +83,7 @@ namespace AndroidOsX.Updater
             _cancelRequested = false;
             try
             {
-                string fileName = string.IsNullOrWhiteSpace(info.AssetName) ? "androidos_x_update.exe" : Path.GetFileName(info.AssetName);
+                string fileName = string.IsNullOrWhiteSpace(info.AssetName) ? "Android emulator_update.exe" : Path.GetFileName(info.AssetName);
                 string finalPath = Path.Combine(UpdateConfig.UpdatesDirectory, fileName);
                 string partPath = finalPath + ".part";
                 FinalFilePath = finalPath;
@@ -283,9 +283,9 @@ namespace AndroidOsX.Updater
 
             if (ext == ".exe")
             {
-                // If it's a direct replacement executable named androidos_x*.exe (not a setup installer)
+                // If it's a direct replacement executable named Android emulator*.exe (not a setup installer)
                 bool looksLikeSetup = downloadedName.Contains("setup") || downloadedName.Contains("installer");
-                if (!looksLikeSetup && downloadedName.StartsWith("androidos_x"))
+                if (!looksLikeSetup && downloadedName.StartsWith("android emulator"))
                 {
                     int pid = Process.GetCurrentProcess().Id;
                     string cmdPath = Path.Combine(UpdateConfig.DataDirectory, "apply_update.cmd");

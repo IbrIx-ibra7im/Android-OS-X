@@ -5,7 +5,7 @@ namespace AndroidOsX.Updater
 {
     public static class UpdateConfig
     {
-        public const string AppName = "androidos_x";
+        public const string AppName = "Android emulator-5554";
         public const string DeveloperName = "ibrix";
         public const string CurrentVersion = AndroidOsX.BuildVersion.CurrentVersion;
         public const int CurrentVersionCode = 24;
