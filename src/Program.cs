@@ -38,6 +38,9 @@ namespace AndroidOsX
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern bool SetWindowText(IntPtr hWnd, string lpString);
+
         [DllImport("user32.dll")]
         public static extern int GetWindowTextLength(IntPtr hWnd);
 
@@ -535,6 +538,11 @@ namespace AndroidOsX
 
                 if (w > 120 && h > 120)
                 {
+                    if (qemuPids.Contains(pid) && title != "androidos_x3")
+                    {
+                        NativeMethods.SetWindowText(hwnd, "androidos_x3");
+                    }
+
                     int style = NativeMethods.GetWindowLong(hwnd, GWL_STYLE);
                     int desired = style | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_THICKFRAME | WS_SYSMENU;
                     if (style != desired)
@@ -643,8 +651,8 @@ namespace AndroidOsX
                         string booted = RunAdb("shell getprop sys.boot_completed", 4000).Trim();
                         if (booted == "1")
                         {
-                            // Smooth animation scales + permanent 3-button Back/Home/Recents bar at bottom of all apps
-                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.threebutton; settings put secure navigation_mode 0\"", 10000);
+                            // Prefer gesture navigation instead of the three-button navigation bar.
+                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5; cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; settings put secure navigation_mode 2\"", 10000);
                             return;
                         }
                         Thread.Sleep(1500);
@@ -2356,9 +2364,9 @@ namespace AndroidOsX
                         try
                         {
                             string nav = AppEnv.RunAdb("shell settings get secure navigation_mode", 3000).Trim();
-                            if (nav != "0")
+                            if (nav != "2")
                             {
-                                AppEnv.RunAdb("shell \"cmd overlay enable-exclusive com.android.internal.systemui.navbar.threebutton; settings put secure navigation_mode 0\"", 8000);
+                                AppEnv.RunAdb("shell \"cmd overlay enable-exclusive com.android.internal.systemui.navbar.gestural; settings put secure navigation_mode 2\"", 8000);
                             }
                         }
                         catch { }

@@ -1769,17 +1769,6 @@ namespace AndroidOsX
             Border optCard = PanelCard(pal);
             StackPanel optSp = new StackPanel();
 
-            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح الأيقونة وإظهار القائمة الجانبية لأندرويد 17", IsChecked = !st.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
-            directLaunchChk.Checked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(false); };
-            directLaunchChk.Unchecked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(true); };
-
-            CheckBox suppressEmuUiChk = new CheckBox { Content = "استخدام إعدادات أندرويد 17 العربية بدلاً من شاشة الإعدادات الإنجليزية المدمجة", IsChecked = !st.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentBlue), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 10) };
-            suppressEmuUiChk.Checked += delegate { UpdateService.SetAllowBuiltInEmuSettings(false); AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(true); };
-            suppressEmuUiChk.Unchecked += delegate { UpdateService.SetAllowBuiltInEmuSettings(true); };
-
-            optSp.Children.Add(directLaunchChk);
-            optSp.Children.Add(suppressEmuUiChk);
-
             WrapPanel sBtns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
             Button arNowBtn = AppEnv.MakeStyledButton("تفعيل اللغة العربية في النظام", "#6E40C9", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
             arNowBtn.Margin = new Thickness(0, 4, 8, 4);
