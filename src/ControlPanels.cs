@@ -43,6 +43,7 @@ namespace AndroidOsX
                 case SectionApps: _sectionHost.Content = BuildAppsManagerSection(); break;
                 case SectionSettings: _sectionHost.Content = BuildSettingsSection(); break;
                 case SectionHelp: _sectionHost.Content = BuildHelpSection(); break;
+                case SectionNotifications: _sectionHost.Content = BuildNotificationsSection(); break;
                 default: _sectionHost.Content = BuildDisplaysSection(); break;
             }
         }
@@ -1676,59 +1677,17 @@ namespace AndroidOsX
             return iso;
         }
 
-        // ===== 12. SETTINGS & INLINE UPDATES =====
-        private UIElement BuildSettingsSection()
+        private UIElement BuildNotificationsSection()
         {
             ThemePalette pal = AppTheme.Current;
-            UpdateSettingsState st = UpdateService.State;
             StackPanel sp = new StackPanel { MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("الإعدادات", "مظهر لوحة التحكم وخيارات التشغيل وفحص التحديثات", pal));
+            sp.Children.Add(SectionHeader("الإشعارات", "إشعارات التطبيق المتزامنة مع مستودع GitHub", pal));
+            sp.Children.Add(BuildNotificationsCard(pal));
+            return sp;
+        }
 
-            Border optCard = PanelCard(pal);
-            StackPanel optSp = new StackPanel();
-
-            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح الأيقونة وإظهار القائمة الجانبية لأندرويد 17", IsChecked = !st.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
-            directLaunchChk.Checked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(false); };
-            directLaunchChk.Unchecked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(true); };
-
-            CheckBox suppressEmuUiChk = new CheckBox { Content = "استخدام إعدادات أندرويد 17 العربية بدلاً من شاشة الإعدادات الإنجليزية المدمجة", IsChecked = !st.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentBlue), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 10) };
-            suppressEmuUiChk.Checked += delegate { UpdateService.SetAllowBuiltInEmuSettings(false); AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(true); };
-            suppressEmuUiChk.Unchecked += delegate { UpdateService.SetAllowBuiltInEmuSettings(true); };
-
-            optSp.Children.Add(directLaunchChk);
-            optSp.Children.Add(suppressEmuUiChk);
-
-            WrapPanel sBtns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-            Button arNowBtn = AppEnv.MakeStyledButton("تفعيل اللغة العربية في النظام", "#6E40C9", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
-            arNowBtn.Margin = new Thickness(0, 4, 8, 4);
-            arNowBtn.Click += delegate
-            {
-                RunBg("Arabic", delegate
-                {
-                    AppEnv.RunAdb("root", 10000);
-                    Thread.Sleep(1500);
-                    AppEnv.RunAdb("wait-for-device", 20000);
-                    string o = AppEnv.RunAdb("shell \"setprop persist.sys.locale ar-EG; settings put system system_locales ar-EG; setprop ctl.restart zygote\"", 20000);
-                    return "Locale=" + AppEnv.RunAdb("shell getprop persist.sys.locale", 10000) + " (" + o + ")";
-                });
-            };
-            sBtns.Children.Add(arNowBtn);
-
-            Button themeBtn = AppEnv.MakeStyledButton(pal.IsLight ? "المظهر الداكن" : "المظهر الفاتح", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 36);
-            themeBtn.Margin = new Thickness(0, 4, 8, 4);
-            themeBtn.Click += delegate { ToggleTheme(); };
-            sBtns.Children.Add(themeBtn);
-
-            Button exitBtn = AppEnv.MakeStyledButton("⏻  قفل وإغلاق البرنامج", "#DA3633", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
-            exitBtn.Margin = new Thickness(0, 4, 0, 4);
-            exitBtn.Click += delegate { ExitEmulatorAndProgram(); };
-            sBtns.Children.Add(exitBtn);
-
-            optSp.Children.Add(sBtns);
-            optCard.Child = optSp;
-            sp.Children.Add(optCard);
-
-            // GitHub Remote Notifications Card
+        private Border BuildNotificationsCard(ThemePalette pal)
+        {
             Border notifCard = PanelCard(pal);
             StackPanel nCardSp = new StackPanel();
             Grid nHdr = new Grid { Margin = new Thickness(0, 0, 0, 8) };
@@ -1796,7 +1755,62 @@ namespace AndroidOsX
                 }
             }
             notifCard.Child = nCardSp;
-            sp.Children.Add(notifCard);
+            return notifCard;
+        }
+
+        // ===== 12. SETTINGS & INLINE UPDATES =====
+        private UIElement BuildSettingsSection()
+        {
+            ThemePalette pal = AppTheme.Current;
+            UpdateSettingsState st = UpdateService.State;
+            StackPanel sp = new StackPanel { MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
+            sp.Children.Add(SectionHeader("الإعدادات", "مظهر لوحة التحكم وخيارات التشغيل وفحص التحديثات", pal));
+
+            Border optCard = PanelCard(pal);
+            StackPanel optSp = new StackPanel();
+
+            CheckBox directLaunchChk = new CheckBox { Content = "تشغيل المحاكي مباشرة عند فتح الأيقونة وإظهار القائمة الجانبية لأندرويد 17", IsChecked = !st.DisableDirectEmulatorLaunch, Foreground = AppTheme.Brush(pal.AccentGreen), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 8) };
+            directLaunchChk.Checked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(false); };
+            directLaunchChk.Unchecked += delegate { UpdateService.SetDisableDirectEmulatorLaunch(true); };
+
+            CheckBox suppressEmuUiChk = new CheckBox { Content = "استخدام إعدادات أندرويد 17 العربية بدلاً من شاشة الإعدادات الإنجليزية المدمجة", IsChecked = !st.AllowBuiltInEmuSettings, Foreground = AppTheme.Brush(pal.AccentBlue), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 10) };
+            suppressEmuUiChk.Checked += delegate { UpdateService.SetAllowBuiltInEmuSettings(false); AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(true); };
+            suppressEmuUiChk.Unchecked += delegate { UpdateService.SetAllowBuiltInEmuSettings(true); };
+
+            optSp.Children.Add(directLaunchChk);
+            optSp.Children.Add(suppressEmuUiChk);
+
+            WrapPanel sBtns = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            Button arNowBtn = AppEnv.MakeStyledButton("تفعيل اللغة العربية في النظام", "#6E40C9", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
+            arNowBtn.Margin = new Thickness(0, 4, 8, 4);
+            arNowBtn.Click += delegate
+            {
+                RunBg("Arabic", delegate
+                {
+                    AppEnv.RunAdb("root", 10000);
+                    Thread.Sleep(1500);
+                    AppEnv.RunAdb("wait-for-device", 20000);
+                    string o = AppEnv.RunAdb("shell \"setprop persist.sys.locale ar-EG; settings put system system_locales ar-EG; setprop ctl.restart zygote\"", 20000);
+                    return "Locale=" + AppEnv.RunAdb("shell getprop persist.sys.locale", 10000) + " (" + o + ")";
+                });
+            };
+            sBtns.Children.Add(arNowBtn);
+
+            Button themeBtn = AppEnv.MakeStyledButton(pal.IsLight ? "المظهر الداكن" : "المظهر الفاتح", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 36);
+            themeBtn.Margin = new Thickness(0, 4, 8, 4);
+            themeBtn.Click += delegate { ToggleTheme(); };
+            sBtns.Children.Add(themeBtn);
+
+            Button exitBtn = AppEnv.MakeStyledButton("⏻  قفل وإغلاق البرنامج", "#DA3633", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
+            exitBtn.Margin = new Thickness(0, 4, 0, 4);
+            exitBtn.Click += delegate { ExitEmulatorAndProgram(); };
+            sBtns.Children.Add(exitBtn);
+
+            optSp.Children.Add(sBtns);
+            optCard.Child = optSp;
+            sp.Children.Add(optCard);
+
+            sp.Children.Add(BuildNotificationsCard(pal));
 
             // Inline Updates Card (Inside Settings, no extra window, supports Mandatory Update)
             Border updCard = PanelCard(pal);

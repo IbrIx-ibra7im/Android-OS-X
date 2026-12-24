@@ -7,12 +7,12 @@ namespace AndroidOsX.Updater
     {
         public const string AppName = "androidos_x";
         public const string DeveloperName = "ibrix";
-        public const string CurrentVersion = "1.1.8";
-        public const int CurrentVersionCode = 17;
+        public const string CurrentVersion = "1.1.9";
+        public const int CurrentVersionCode = 18;
         public const bool AlwaysForceUpdates = true;
 
         // Internal update source coordinates (not exposed in UI)
-        public const string DefaultGithubOwner = "IbrIx-ibra7im";
+        public const string DefaultGithubOwner = "ibrix0906-cpu";
         public const string DefaultRepository = "Android-OS-X";
 
         public const string UserAgent = "androidos_x-Updater";

@@ -23,8 +23,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyCompany("ibrix")]
 [assembly: AssemblyProduct("androidos_x")]
 [assembly: AssemblyCopyright("Copyright © ibrix")]
-[assembly: AssemblyVersion("1.1.8.0")]
-[assembly: AssemblyFileVersion("1.1.8.0")]
+[assembly: AssemblyVersion("1.1.9.0")]
+[assembly: AssemblyFileVersion("1.1.9.0")]
 
 namespace AndroidOsX
 {
@@ -1732,6 +1732,7 @@ namespace AndroidOsX
         private const int SectionApps = 12;
         private const int SectionSettings = 13;
         private const int SectionHelp = 14;
+        private const int SectionNotifications = 15;
 
         private int _activeSectionIndex = 0;
         private readonly List<Button> _navButtons = new List<Button>();
@@ -1795,7 +1796,8 @@ namespace AndroidOsX
             new string[] { "🎥", "التسجيل والتشغيل" },
             new string[] { "📱", "إدارة التطبيقات" },
             new string[] { "⚙", "الإعدادات" },
-            new string[] { "❓", "مساعدة" }
+            new string[] { "❓", "مساعدة" },
+            new string[] { "🔔", "الإشعارات" }
         };
 
         public EmulatorControlWindow() : this(false, false)
@@ -1804,7 +1806,7 @@ namespace AndroidOsX
 
         public EmulatorControlWindow(bool startHidden, bool launchEmulatorNow)
         {
-            Title = "إعدادات أندرويد 17 — androidos_x:5554";
+            Title = "androidos_x3";
             Icon = AppEnv.LoadEmbeddedIcon();
             AllowDrop = true;
             FlowDirection = FlowDirection.RightToLeft;
@@ -2251,7 +2253,7 @@ namespace AndroidOsX
                 toast.Show();
             }
 
-            if (_activeSectionIndex == SectionSettings) RenderActiveSection();
+            if (_activeSectionIndex == SectionSettings || _activeSectionIndex == SectionNotifications) RenderActiveSection();
         }
 
         private void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -2477,7 +2479,11 @@ namespace AndroidOsX
 
                 int idx = i;
                 Button navBtn = CreateNavButton(NavItems[i][0], NavItems[i][1], i == _activeSectionIndex, pal);
-                navBtn.Click += delegate { SelectSection(idx); };
+                navBtn.Click += delegate
+                {
+                    SelectSection(idx);
+                    if (idx == SectionNotifications) RefreshNotificationsFromGitHubAsync(false, true);
+                };
                 _navButtons.Add(navBtn);
                 navStack.Children.Add(navBtn);
             }
