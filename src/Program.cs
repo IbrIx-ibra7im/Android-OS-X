@@ -9,6 +9,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -20,8 +21,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Full Emulator Controller")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.0.7.0")]
-[assembly: AssemblyFileVersion("1.0.7.0")]
+[assembly: AssemblyVersion("1.0.8.0")]
+[assembly: AssemblyFileVersion("1.0.8.0")]
 
 namespace AndroidOsX
 {
@@ -79,6 +80,9 @@ namespace AndroidOsX
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -204,14 +208,18 @@ namespace AndroidOsX
         private static HashSet<uint> GetQemuPids()
         {
             HashSet<uint> qemuPids = new HashSet<uint>();
-            try
+            string[] names = { "qemu-system-x86_64", "qemu-system-aarch64", "emulator" };
+            foreach (string procName in names)
             {
-                foreach (Process p in Process.GetProcessesByName("qemu-system-x86_64"))
+                try
                 {
-                    qemuPids.Add((uint)p.Id);
+                    foreach (Process p in Process.GetProcessesByName(procName))
+                    {
+                        qemuPids.Add((uint)p.Id);
+                    }
                 }
+                catch { }
             }
-            catch { }
             return qemuPids;
         }
 
@@ -297,9 +305,11 @@ namespace AndroidOsX
             return false;
         }
 
-        public static void EnforceEmulatorFullScreenAndSuppressSettings(bool suppressEmuUi)
+        public static bool EnforceEmulatorFullScreenAndSuppressSettings(bool suppressEmuUi)
         {
             const uint WM_CLOSE = 0x0010;
+            const uint WM_SYSCOMMAND = 0x0112;
+            const int SC_CLOSE = 0xF060;
             const int SW_HIDE = 0;
             const int GWL_STYLE = -16;
             const int WS_MAXIMIZEBOX = 0x00010000;
@@ -309,19 +319,17 @@ namespace AndroidOsX
             const uint SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0020;
 
             HashSet<uint> qemuPids = GetQemuPids();
-            if (qemuPids.Count == 0) return;
+            if (qemuPids.Count == 0) return false;
 
             NativeMethods.RECT work = new NativeMethods.RECT();
             NativeMethods.SystemParametersInfo(0x0030, 0, ref work, 0);
             int workW = work.Right - work.Left;
             int workH = work.Bottom - work.Top;
+            bool extendedIntercepted = false;
 
             NativeMethods.EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
             {
                 if (!NativeMethods.IsWindowVisible(hwnd)) return true;
-                uint pid = 0;
-                NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
-                if (!qemuPids.Contains(pid)) return true;
 
                 int len = NativeMethods.GetWindowTextLength(hwnd);
                 string title = "";
@@ -332,6 +340,11 @@ namespace AndroidOsX
                     title = sb.ToString();
                 }
 
+                uint pid = 0;
+                NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                bool isExtendedControls = title.IndexOf("Extended Controls", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!qemuPids.Contains(pid) && !isExtendedControls) return true;
+
                 StringBuilder clsSb = new StringBuilder(128);
                 NativeMethods.GetClassName(hwnd, clsSb, clsSb.Capacity);
                 string cls = clsSb.ToString();
@@ -341,15 +354,29 @@ namespace AndroidOsX
                 int w = r.Right - r.Left;
                 int h = r.Bottom - r.Top;
 
-                bool isExtendedControls = title.IndexOf("Extended Controls", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool isToolBar = cls.IndexOf("ToolSaveBits", StringComparison.OrdinalIgnoreCase) >= 0 || (title == "Emulator" && w > 0 && w <= 120);
+                bool isToolBar = cls.IndexOf("ToolSaveBits", StringComparison.OrdinalIgnoreCase) >= 0
+                    || (title == "Emulator" && ((w > 0 && w <= 120) || (h > 0 && h <= 60)));
 
                 if (isExtendedControls || isToolBar)
                 {
                     if (suppressEmuUi)
                     {
-                        if (isExtendedControls) NativeMethods.PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-                        NativeMethods.ShowWindow(hwnd, SW_HIDE);
+                        if (isExtendedControls)
+                        {
+                            NativeMethods.ShowWindow(hwnd, SW_HIDE);
+                            NativeMethods.PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                            NativeMethods.PostMessage(hwnd, WM_SYSCOMMAND, (IntPtr)SC_CLOSE, IntPtr.Zero);
+                            extendedIntercepted = true;
+                        }
+                        else
+                        {
+                            NativeMethods.EnableWindow(hwnd, false);
+                            NativeMethods.ShowWindow(hwnd, SW_HIDE);
+                        }
+                    }
+                    else if (isToolBar)
+                    {
+                        NativeMethods.EnableWindow(hwnd, true);
                     }
                     return true;
                 }
@@ -374,6 +401,7 @@ namespace AndroidOsX
                 }
                 return true;
             }, IntPtr.Zero);
+            return extendedIntercepted;
         }
 
         public static void EnsureEmulatorResizable()
@@ -649,6 +677,7 @@ namespace AndroidOsX
 
         private DispatcherTimer _timer;
         private DispatcherTimer _emuWatchTimer;
+        private DateTime _lastExtRedirectUtc = DateTime.MinValue;
         private bool _pendingAutoMax;
         private int _autoMaxDelayTicks;
         private bool _isStatusCheckBusy;
@@ -727,12 +756,17 @@ namespace AndroidOsX
             _timer.Tick += delegate { UpdateStatusAsync(); };
             _timer.Start();
 
-            _emuWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+            _emuWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _emuWatchTimer.Tick += delegate
             {
-                if (_lastRunningState)
+                bool suppress = !UpdateService.State.AllowBuiltInEmuSettings;
+                if (AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(suppress) && suppress)
                 {
-                    AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(!UpdateService.State.AllowBuiltInEmuSettings);
+                    if ((DateTime.UtcNow - _lastExtRedirectUtc).TotalMilliseconds > 500)
+                    {
+                        _lastExtRedirectUtc = DateTime.UtcNow;
+                        BringArabicSettingsInPlace();
+                    }
                 }
             };
             _emuWatchTimer.Start();
@@ -762,6 +796,22 @@ namespace AndroidOsX
                 };
                 updTimer.Start();
             }
+        }
+
+        private void BringArabicSettingsInPlace()
+        {
+            try
+            {
+                if (!IsVisible) Show();
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
+                Topmost = true;
+                Activate();
+                Topmost = false;
+                IntPtr selfHwnd = new WindowInteropHelper(this).Handle;
+                if (selfHwnd != IntPtr.Zero) NativeMethods.SetForegroundWindow(selfHwnd);
+                Log("تم إغلاق شاشة إعدادات المحاكي المدمجة وعرض لوحة التحكم العربية مكانها.");
+            }
+            catch { }
         }
 
         private void ToggleTheme()
