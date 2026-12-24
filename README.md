@@ -34,6 +34,7 @@
 
 ```text
 Android-OS-X/
+├── version.txt                  # الإصدار الحالي ومصدر رقم الإصدار للبناء
 ├── .github/
 │   └── workflows/
 │       └── release-windows.yml   # أتمتة البناء ونشر الإصدارات و update.json
@@ -72,13 +73,13 @@ Android-OS-X/
 
 ## نشر إصدار جديد
 
-1. حدّث `CurrentVersion` و`CurrentVersionCode` في `src/UpdateConfig.cs` و`AssemblyVersion` / `AssemblyFileVersion` في `src/Program.cs`.
+1. حدّث رقم الإصدار بصيغة `X.Y.Z` في `version.txt`، ثم ارفع `CurrentVersionCode` في `src/UpdateConfig.cs` بمقدار واحد.
 2. ادفع التعديلات مع وسم بصيغة `vX.Y.Z`:
    ```bash
-   git tag -a v1.1.9 -m "androidos_x v1.1.9"
+   git tag -a v1.2.0 -m "androidos_x v1.2.0"
    git push origin main --tags
    ```
-3. يتولى سير العمل في `.github/workflows/release-windows.yml` بناء `androidos_x.exe` وتوليد `update.json` ونشرهما تلقائياً في صفحة الإصدارات.
+3. يتولى سير العمل في `.github/workflows/release-windows.yml` بناء `androidos_x.exe` وملف `update.json` من رقم `version.txt`، ثم نشرهما تلقائياً في صفحة الإصدارات.
 
 ---
 

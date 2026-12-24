@@ -31,8 +31,11 @@ jobs:
         id: meta
         shell: pwsh
         run: |
+          $ver = (Get-Content "version.txt" -Raw).Trim()
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
+            throw "version.txt must contain a semantic version in major.minor.patch format."
+          }
           $cfg = Get-Content "src/UpdateConfig.cs" -Raw
-          $ver = ([regex]::Match($cfg, 'CurrentVersion\s*=\s*"([^"]+)"')).Groups[1].Value
           $code = ([regex]::Match($cfg, 'CurrentVersionCode\s*=\s*(\d+)')).Groups[1].Value
           $tag = "v$ver"
           if ($env:GITHUB_REF_TYPE -eq "tag") {

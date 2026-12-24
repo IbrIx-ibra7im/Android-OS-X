@@ -16,6 +16,11 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $fx = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 $csc = Join-Path $fx "csc.exe"
+$version = (Get-Content (Join-Path $root "version.txt") -Raw).Trim()
+
+if ($version -notmatch '^\d+\.\d+\.\d+$') {
+    throw "version.txt must contain a semantic version in major.minor.patch format."
+}
 
 if (-not (Test-Path $csc)) {
     throw "csc.exe not found at $csc"
@@ -28,6 +33,23 @@ if (-not (Test-Path $OutDir)) {
 $exePath = Join-Path $OutDir "androidos_x.exe"
 $icoPath = Join-Path $root "assets\emulator-play.ico"
 $logoPath = Join-Path $root "assets\ibrix-logo.png"
+$generatedVersionSource = Join-Path $env:TEMP ("androidos_x-version-" + [guid]::NewGuid().ToString("N") + ".cs")
+$assemblyVersion = "$version.0"
+$versionSourceText = @"
+using System.Reflection;
+
+[assembly: AssemblyVersion("$assemblyVersion")]
+[assembly: AssemblyFileVersion("$assemblyVersion")]
+
+namespace AndroidOsX
+{
+    internal static class BuildVersion
+    {
+        internal const string CurrentVersion = "$version";
+    }
+}
+"@
+[System.IO.File]::WriteAllText($generatedVersionSource, $versionSourceText, (New-Object System.Text.UTF8Encoding($false)))
 
 $sources = @(
     (Join-Path $root "src\AppTheme.cs"),
@@ -39,7 +61,8 @@ $sources = @(
     (Join-Path $root "src\UpdateDialog.cs"),
     (Join-Path $root "src\UpdateScreen.cs"),
     (Join-Path $root "src\ControlPanels.cs"),
-    (Join-Path $root "src\Program.cs")
+    (Join-Path $root "src\Program.cs"),
+    $generatedVersionSource
 )
 
 $refs = @(
@@ -60,8 +83,11 @@ $refs = @(
     $refs `
     $sources
 
-if ($LASTEXITCODE -ne 0) {
-    throw "Compilation failed with exit code $LASTEXITCODE"
+$compileExitCode = $LASTEXITCODE
+Remove-Item -LiteralPath $generatedVersionSource -Force
+
+if ($compileExitCode -ne 0) {
+    throw "Compilation failed with exit code $compileExitCode"
 }
 
 $sha256 = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -71,7 +97,7 @@ Write-Host "SHA-256: $sha256"
 
 if ($GenerateManifest) {
     $cfgText = Get-Content (Join-Path $root "src\UpdateConfig.cs") -Raw
-    $ver = ([regex]::Match($cfgText, 'CurrentVersion\s*=\s*"([^"]+)"')).Groups[1].Value
+    $ver = $version
     $verCode = [int]([regex]::Match($cfgText, 'CurrentVersionCode\s*=\s*(\d+)')).Groups[1].Value
     $owner = ([regex]::Match($cfgText, 'DefaultGithubOwner\s*=\s*"([^"]+)"')).Groups[1].Value
     $repo = ([regex]::Match($cfgText, 'DefaultRepository\s*=\s*"([^"]+)"')).Groups[1].Value
