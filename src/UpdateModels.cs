@@ -166,6 +166,7 @@ namespace AndroidOsX.Updater
         public string GithubOwner { get; set; }
         public string Repository { get; set; }
         public List<ReleaseHistoryEntry> ReleaseHistory { get; set; }
+        public List<string> DismissedNotificationIds { get; set; }
 
         public UpdateSettingsState()
         {
@@ -187,6 +188,7 @@ namespace AndroidOsX.Updater
             GithubOwner = UpdateConfig.DefaultGithubOwner;
             Repository = UpdateConfig.DefaultRepository;
             ReleaseHistory = new List<ReleaseHistoryEntry>();
+            DismissedNotificationIds = new List<string>();
         }
     }
 }

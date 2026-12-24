@@ -9,7 +9,7 @@ on:
       force_update:
         description: 'Mark update as mandatory (forceUpdate)'
         required: false
-        default: 'false'
+        default: 'true'
         type: string
       title:
         description: 'Release title (optional)'
@@ -45,8 +45,7 @@ jobs:
       - name: Build androidos_x.exe and update.json
         shell: powershell
         run: |
-          $force = $false
-          if ("${{ inputs.force_update }}" -eq "true") { $force = $true }
+          $force = ("${{ inputs.force_update }}" -ne "false")
           $title = "${{ inputs.title }}"
           .\build.ps1 -OutDir "dist" -GenerateManifest -ForceUpdate $force -Title $title
 

@@ -7,8 +7,9 @@ namespace AndroidOsX.Updater
     {
         public const string AppName = "androidos_x";
         public const string DeveloperName = "ibrix";
-        public const string CurrentVersion = "1.1.5";
-        public const int CurrentVersionCode = 14;
+        public const string CurrentVersion = "1.1.6";
+        public const int CurrentVersionCode = 15;
+        public const bool AlwaysForceUpdates = true;
 
         // Internal update source coordinates (not exposed in UI)
         public const string DefaultGithubOwner = "IbrIx-ibra7im";
@@ -58,7 +59,12 @@ namespace AndroidOsX.Updater
 
         public static string GetReleasesListApiUrl(string owner, string repo)
         {
-            return "https://api.github.com/repos/" + owner + "/" + repo + "/releases?per_page=10";
+            return "https://api.github.com/repos/" + owner + "/" + repo + "/releases?per_page=15";
+        }
+
+        public static string GetNotificationsJsonUrl(string owner, string repo)
+        {
+            return "https://raw.githubusercontent.com/" + owner + "/" + repo + "/main/notifications.json";
         }
 
         public static bool IsValidRepo(string owner, string repo)

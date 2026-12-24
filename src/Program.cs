@@ -23,8 +23,8 @@ using WinForms = System.Windows.Forms;
 [assembly: AssemblyCompany("ibrix")]
 [assembly: AssemblyProduct("androidos_x")]
 [assembly: AssemblyCopyright("Copyright © ibrix")]
-[assembly: AssemblyVersion("1.1.5.0")]
-[assembly: AssemblyFileVersion("1.1.5.0")]
+[assembly: AssemblyVersion("1.1.6.0")]
+[assembly: AssemblyFileVersion("1.1.6.0")]
 
 namespace AndroidOsX
 {
@@ -91,6 +91,23 @@ namespace AndroidOsX
 
         [DllImport("user32.dll")]
         public static extern bool IsIconic(IntPtr hWnd);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        public struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -458,6 +475,26 @@ namespace AndroidOsX
             }
         }
 
+        public static void GetOptimalHardwareProfile(out int ramMb, out int cores)
+        {
+            int cpuCount = Environment.ProcessorCount;
+            cores = Math.Max(4, Math.Min(6, cpuCount >= 8 ? cpuCount / 2 : cpuCount));
+            ramMb = 3072;
+            try
+            {
+                NativeMethods.MEMORYSTATUSEX mem = new NativeMethods.MEMORYSTATUSEX();
+                mem.dwLength = (uint)Marshal.SizeOf(typeof(NativeMethods.MEMORYSTATUSEX));
+                if (NativeMethods.GlobalMemoryStatusEx(ref mem))
+                {
+                    long totalMb = (long)(mem.ullTotalPhys / (1024UL * 1024UL));
+                    if (totalMb >= 14000) ramMb = 4096;
+                    else if (totalMb >= 8000) ramMb = 3072;
+                    else ramMb = 2048;
+                }
+            }
+            catch { }
+        }
+
         public static void StartEmulatorProcess(string avd, string gpu, bool coldBoot, bool noSkin, bool arabicLocale, bool wipeData)
         {
             UpdateSettingsState st = UpdateService.State;
@@ -465,8 +502,15 @@ namespace AndroidOsX
             ResolveDisplaySpec(st.EmulatorDisplayPreset, st.CustomDispWidth, st.CustomDispHeight, st.CustomDispDpi, out gw, out gh, out gdpi);
             UpdateAvdConfigResolution(avd, gw, gh, gdpi);
 
+            int ramMb, cores;
+            GetOptimalHardwareProfile(out ramMb, out cores);
+            string effectiveGpu = string.Equals(gpu, "auto", StringComparison.OrdinalIgnoreCase) ? "host" : gpu;
+
             StringBuilder args = new StringBuilder();
-            args.Append("-avd \"").Append(avd).Append("\" -gpu ").Append(gpu).Append(" -netdelay none -netspeed full");
+            args.Append("-avd \"").Append(avd).Append("\" -gpu ").Append(effectiveGpu)
+                .Append(" -cores ").Append(cores)
+                .Append(" -memory ").Append(ramMb)
+                .Append(" -no-boot-anim -no-metrics -netdelay none -netspeed full");
             if (coldBoot) args.Append(" -no-snapshot-load");
             if (noSkin) args.Append(" -no-skin");
             if (arabicLocale) args.Append(" -prop persist.sys.locale=ar-EG");
@@ -479,6 +523,55 @@ namespace AndroidOsX
                 CreateNoWindow = true
             };
             Process.Start(psi);
+        }
+
+        public static void TuneGuestPerformanceAsync()
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    for (int i = 0; i < 45; i++)
+                    {
+                        if (!IsEmulatorRunning()) return;
+                        string booted = RunAdb("shell getprop sys.boot_completed", 4000).Trim();
+                        if (booted == "1")
+                        {
+                            RunAdb("shell \"settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5\"", 8000);
+                            return;
+                        }
+                        Thread.Sleep(1500);
+                    }
+                }
+                catch { }
+            });
+        }
+
+        public static void KillEmulatorAndQemu()
+        {
+            try { RunAdb("emu kill", 3500); } catch { }
+            string[] names = { "qemu-system-x86_64", "qemu-system-aarch64", "emulator" };
+            foreach (string procName in names)
+            {
+                try
+                {
+                    foreach (Process p in Process.GetProcessesByName(procName))
+                    {
+                        try { p.Kill(); } catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        public static string OpenCameraInEmulator()
+        {
+            return RunAdb("shell \"am start -a android.media.action.STILL_IMAGE_CAMERA || monkey -p com.android.camera2 -c android.intent.category.LAUNCHER 1\"", 8000);
+        }
+
+        public static string OpenPhotosInEmulator()
+        {
+            return RunAdb("shell \"am start -n com.google.android.apps.photos/.home.HomeActivity || monkey -p com.google.android.apps.photos -c android.intent.category.LAUNCHER 1 || am start -a android.intent.action.VIEW -t image/*\"", 8000);
         }
 
         public static void ApplyDpiScale(out double scaleX, out double scaleY)
@@ -590,34 +683,49 @@ namespace AndroidOsX
                 string cfgPath = System.IO.Path.Combine(userProf, ".android", "avd", avdName.Trim() + ".avd", "config.ini");
                 if (!File.Exists(cfgPath)) return false;
 
+                int ramMb, cores;
+                GetOptimalHardwareProfile(out ramMb, out cores);
+
+                Dictionary<string, string> overrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                overrides["hw.lcd.width"] = width.ToString();
+                overrides["hw.lcd.height"] = height.ToString();
+                overrides["hw.lcd.density"] = dpi.ToString();
+                overrides["hw.gpu.enabled"] = "yes";
+                overrides["hw.gpu.mode"] = "host";
+                overrides["hw.ramSize"] = ramMb.ToString();
+                overrides["vm.heapSize"] = "512M";
+                overrides["hw.cpu.ncore"] = cores.ToString();
+                overrides["hw.keyboard"] = "yes";
+                overrides["hw.camera.back"] = "emulated";
+                overrides["hw.camera.front"] = "emulated";
+                overrides["fastboot.forceFastBoot"] = "yes";
+                overrides["fastboot.forceChosenSnapshotBoot"] = "no";
+                overrides["firstboot.bootFromLocalSnapshot"] = "yes";
+                overrides["firstboot.saveToLocalSnapshot"] = "yes";
+
                 string[] lines = File.ReadAllLines(cfgPath, Encoding.UTF8);
-                bool hasW = false, hasH = false, hasD = false;
-                List<string> updated = new List<string>(lines.Length + 3);
+                HashSet<string> written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                List<string> updated = new List<string>(lines.Length + overrides.Count);
                 foreach (string line in lines)
                 {
-                    if (line.StartsWith("hw.lcd.width=", StringComparison.OrdinalIgnoreCase))
+                    int eq = line.IndexOf('=');
+                    if (eq > 0)
                     {
-                        updated.Add("hw.lcd.width=" + width);
-                        hasW = true;
+                        string key = line.Substring(0, eq).Trim();
+                        string val;
+                        if (overrides.TryGetValue(key, out val))
+                        {
+                            updated.Add(key + "=" + val);
+                            written.Add(key);
+                            continue;
+                        }
                     }
-                    else if (line.StartsWith("hw.lcd.height=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        updated.Add("hw.lcd.height=" + height);
-                        hasH = true;
-                    }
-                    else if (line.StartsWith("hw.lcd.density=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        updated.Add("hw.lcd.density=" + dpi);
-                        hasD = true;
-                    }
-                    else
-                    {
-                        updated.Add(line);
-                    }
+                    updated.Add(line);
                 }
-                if (!hasW) updated.Add("hw.lcd.width=" + width);
-                if (!hasH) updated.Add("hw.lcd.height=" + height);
-                if (!hasD) updated.Add("hw.lcd.density=" + dpi);
+                foreach (KeyValuePair<string, string> kv in overrides)
+                {
+                    if (!written.Contains(kv.Key)) updated.Add(kv.Key + "=" + kv.Value);
+                }
                 File.WriteAllLines(cfgPath, updated.ToArray(), new UTF8Encoding(false));
                 return true;
             }
@@ -728,12 +836,15 @@ namespace AndroidOsX
 
     /// <summary>
     /// Floating Android 17 emulator right-side vertical toolbar with quick controls
+    /// (Exit on lock/power, Photos, Camera, Screenshot, Apps manager, Nav keys)
     /// and the bottom three-dots button to open the Arabic popup settings window.
     /// </summary>
     public class ThreeDotsDockWindow : Window
     {
         private readonly Action _onOpenSettings;
         private readonly Action _onToggleFullScreen;
+        private readonly Action _onOpenApps;
+        private readonly Action _onExitApp;
         private Border _card;
         private Ellipse[] _dots = new Ellipse[3];
         private Border _divider1;
@@ -741,10 +852,12 @@ namespace AndroidOsX
         private readonly List<Button> _toolButtons = new List<Button>();
         private bool _allowClose;
 
-        public ThreeDotsDockWindow(Action onOpenSettings, Action onToggleFullScreen)
+        public ThreeDotsDockWindow(Action onOpenSettings, Action onToggleFullScreen, Action onOpenApps, Action onExitApp)
         {
             _onOpenSettings = onOpenSettings;
             _onToggleFullScreen = onToggleFullScreen;
+            _onOpenApps = onOpenApps;
+            _onExitApp = onExitApp;
             Title = "قائمة أندرويد 17";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -797,7 +910,7 @@ namespace AndroidOsX
                 Content = glyph,
                 ToolTip = tip,
                 Width = 34,
-                Height = 30,
+                Height = 29,
                 FontSize = 13.5,
                 Foreground = AppTheme.Brush(pal.TextPrimary),
                 Background = Brushes.Transparent,
@@ -851,11 +964,14 @@ namespace AndroidOsX
                 HorizontalAlignment = HorizontalAlignment.Center
             };
 
-            sp.Children.Add(MakeDockIconButton("⏻", "زر الطاقة", delegate { RunKeyAsync("26"); }));
+            // Lock/Power exit button: exits emulator and app cleanly
+            sp.Children.Add(MakeDockIconButton("⏻", "قفل وإغلاق البرنامج", delegate { if (_onExitApp != null) _onExitApp(); }));
             sp.Children.Add(MakeDockIconButton("🔊", "رفع الصوت", delegate { RunKeyAsync("24"); }));
             sp.Children.Add(MakeDockIconButton("🔉", "خفض الصوت", delegate { RunKeyAsync("25"); }));
             sp.Children.Add(MakeDockIconButton("↻", "تدوير الشاشة", delegate { ThreadPool.QueueUserWorkItem(delegate { AppEnv.RunEmu("rotate", 6000); }); }));
-            sp.Children.Add(MakeDockIconButton("📷", "لقطة شاشة", delegate
+            sp.Children.Add(MakeDockIconButton("📷", "فتح الكاميرا", delegate { ThreadPool.QueueUserWorkItem(delegate { AppEnv.OpenCameraInEmulator(); }); }));
+            sp.Children.Add(MakeDockIconButton("🖼", "فتح الصور", delegate { ThreadPool.QueueUserWorkItem(delegate { AppEnv.OpenPhotosInEmulator(); }); }));
+            sp.Children.Add(MakeDockIconButton("📸", "لقطة شاشة", delegate
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
@@ -864,6 +980,7 @@ namespace AndroidOsX
                     AppEnv.RunEmu("screenrecord screenshot \"" + dir + "\"", 12000);
                 });
             }));
+            sp.Children.Add(MakeDockIconButton("📱", "إدارة التطبيقات (إضافة / حذف)", delegate { if (_onOpenApps != null) _onOpenApps(); }));
             sp.Children.Add(MakeDockIconButton("⛶", "تكبير / استعادة الشاشة", delegate { if (_onToggleFullScreen != null) _onToggleFullScreen(); }));
 
             _divider1 = new Border { Height = 1, Width = 26, Background = AppTheme.Brush(pal.CardBorder), Margin = new Thickness(0, 4, 0, 4) };
@@ -950,7 +1067,7 @@ namespace AndroidOsX
 
             Rect wa = SystemParameters.WorkArea;
             double dockW = (ActualWidth > 10) ? ActualWidth : 44;
-            double dockH = (ActualHeight > 20) ? ActualHeight : 380;
+            double dockH = (ActualHeight > 20) ? ActualHeight : 440;
 
             double targetLeft;
             if (emuRight + 8 + dockW <= wa.Right)
@@ -962,8 +1079,8 @@ namespace AndroidOsX
                 targetLeft = Math.Min(wa.Right, emuRight) - dockW - 8;
             }
 
-            double preferredTop = emuTop + Math.Max(42, (emuHeight - dockH) * 0.5);
-            double targetTop = Math.Max(wa.Top + 40, Math.Min(wa.Bottom - dockH - 8, preferredTop));
+            double preferredTop = emuTop + Math.Max(36, (emuHeight - dockH) * 0.5);
+            double targetTop = Math.Max(wa.Top + 36, Math.Min(wa.Bottom - dockH - 8, preferredTop));
 
             if (double.IsNaN(Left) || Math.Abs(Left - targetLeft) >= 1.0) Left = targetLeft;
             if (double.IsNaN(Top) || Math.Abs(Top - targetTop) >= 1.0) Top = targetTop;
@@ -982,12 +1099,126 @@ namespace AndroidOsX
         }
     }
 
+    public class NotificationToastWindow : Window
+    {
+        public NotificationToastWindow(AppNotificationItem item, Action onDismiss)
+        {
+            ThemePalette pal = AppTheme.Current;
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            ResizeMode = ResizeMode.NoResize;
+            Width = 340;
+            SizeToContent = SizeToContent.Height;
+            FlowDirection = FlowDirection.RightToLeft;
+            FontFamily = new FontFamily("Segoe UI");
+
+            string accentHex = pal.AccentBlue;
+            if (item.Type == "warning" || item.Type == "urgent") accentHex = pal.AccentOrange;
+            else if (item.Type == "success") accentHex = pal.AccentGreen;
+
+            Border card = new Border
+            {
+                Background = AppTheme.Brush(pal.SidebarBg),
+                BorderBrush = AppTheme.Brush(accentHex),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(14, 12, 14, 12),
+                Margin = new Thickness(8)
+            };
+
+            Grid g = new Grid();
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            Grid hdr = new Grid();
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock titleTxt = new TextBlock
+            {
+                Text = "🔔  " + (string.IsNullOrEmpty(item.Title) ? "إشعار جديد" : item.Title),
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.Brush(accentHex),
+                TextWrapping = TextWrapping.Wrap
+            };
+            Grid.SetColumn(titleTxt, 0);
+            hdr.Children.Add(titleTxt);
+
+            Button closeBtn = AppEnv.MakeStyledButton("✕", pal.NeutralBtnBg, pal.NeutralBtnFg, 11, new Thickness(7, 2, 7, 2), pal.CardBorder, 24);
+            closeBtn.Click += delegate
+            {
+                if (onDismiss != null) onDismiss();
+                Close();
+            };
+            Grid.SetColumn(closeBtn, 1);
+            hdr.Children.Add(closeBtn);
+            Grid.SetRow(hdr, 0);
+            g.Children.Add(hdr);
+
+            StackPanel bodySp = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            if (!string.IsNullOrEmpty(item.Message))
+            {
+                bodySp.Children.Add(new TextBlock
+                {
+                    Text = item.Message,
+                    FontSize = 12,
+                    Foreground = AppTheme.Brush(pal.TextSecondary),
+                    TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 18
+                });
+            }
+            if (!string.IsNullOrEmpty(item.ActionUrl))
+            {
+                string actLabel = string.IsNullOrEmpty(item.ActionText) ? "فتح الرابط" : item.ActionText;
+                Button actBtn = AppEnv.MakeStyledButton(actLabel, "#1F6FEB", "#FFFFFF", 11.5, new Thickness(12, 5, 12, 5), null, 28);
+                actBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                actBtn.Margin = new Thickness(0, 8, 0, 0);
+                actBtn.Click += delegate
+                {
+                    try { Process.Start(new ProcessStartInfo(item.ActionUrl) { UseShellExecute = true }); } catch { }
+                    if (onDismiss != null) onDismiss();
+                    Close();
+                };
+                bodySp.Children.Add(actBtn);
+            }
+            Grid.SetRow(bodySp, 1);
+            g.Children.Add(bodySp);
+
+            card.Child = g;
+            Content = card;
+
+            Loaded += delegate
+            {
+                Rect wa = SystemParameters.WorkArea;
+                Left = Math.Max(wa.Left + 10, wa.Right - ActualWidth - 14);
+                Top = Math.Max(wa.Top + 10, wa.Bottom - ActualHeight - 14);
+            };
+
+            DispatcherTimer autoHide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            autoHide.Tick += delegate { autoHide.Stop(); Close(); };
+            autoHide.Start();
+        }
+    }
+
     public partial class EmulatorControlWindow : Window
     {
+        private const int SectionApps = 12;
+        private const int SectionSettings = 13;
+        private const int SectionHelp = 14;
+
         private int _activeSectionIndex = 0;
         private readonly List<Button> _navButtons = new List<Button>();
         private ContentControl _sectionHost;
         private Border _dropBanner;
+        private Border _notifBanner;
+        private TextBlock _notifBannerTitle;
+        private TextBlock _notifBannerMsg;
+        private AppNotificationItem _activeBannerNotif;
         private TextBox _logBox;
 
         private DispatcherTimer _timer;
@@ -995,6 +1226,7 @@ namespace AndroidOsX
         private ThreeDotsDockWindow _dockWindow;
         private bool _allowProcessClose;
         private bool _emuWasSeenRunning;
+        private bool _mandatoryUpdateLock;
         private DateTime _directLaunchUtc = DateTime.MinValue;
         private int _stoppedTicksInDirectMode;
         private DateTime _lastExtRedirectUtc = DateTime.MinValue;
@@ -1028,6 +1260,7 @@ namespace AndroidOsX
             new string[] { "🐞", "تقرير الأخطاء" },
             new string[] { "🕒", "اللقطات السريعة" },
             new string[] { "🎥", "التسجيل والتشغيل" },
+            new string[] { "📱", "إدارة التطبيقات" },
             new string[] { "⚙", "الإعدادات" },
             new string[] { "❓", "مساعدة" }
         };
@@ -1046,9 +1279,9 @@ namespace AndroidOsX
 
             Rect wa = SystemParameters.WorkArea;
             Width = Math.Min(860, Math.Max(700, wa.Width * 0.68));
-            Height = Math.Min(620, Math.Max(520, wa.Height * 0.80));
+            Height = Math.Min(650, Math.Max(540, wa.Height * 0.84));
             MinWidth = 680;
-            MinHeight = 460;
+            MinHeight = 480;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             WindowState = WindowState.Normal;
             Topmost = true;
@@ -1057,7 +1290,9 @@ namespace AndroidOsX
 
             _dockWindow = new ThreeDotsDockWindow(
                 delegate { ToggleArabicSettingsFromDock(); },
-                delegate { ToggleEmulatorFullScreen(); });
+                delegate { ToggleEmulatorFullScreen(); },
+                delegate { OpenSectionFromDock(SectionApps); },
+                delegate { ExitEmulatorAndProgram(); });
             StartWatchers();
 
             DragEnter += OnDragEnterApk;
@@ -1079,6 +1314,23 @@ namespace AndroidOsX
             }
         }
 
+        private void OpenSectionFromDock(int sectionIndex)
+        {
+            if (_mandatoryUpdateLock) sectionIndex = SectionSettings;
+            SelectSection(sectionIndex);
+            BringArabicSettingsInPlace();
+        }
+
+        public void ExitEmulatorAndProgram()
+        {
+            _allowProcessClose = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                AppEnv.KillEmulatorAndQemu();
+            });
+            ShutdownAll();
+        }
+
         private void StartWatchers()
         {
             Log("Ready (Native WPF Extended Controller v" + UpdateConfig.CurrentVersion + ").");
@@ -1093,9 +1345,10 @@ namespace AndroidOsX
             _emuWatchTimer.Tick += OnEmuWatchTick;
             _emuWatchTimer.Start();
 
+            // Check GitHub mandatory updates on startup
             if (UpdateService.IsConfigured() && UpdateService.State.AutoCheckEnabled)
             {
-                DispatcherTimer updTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
+                DispatcherTimer updTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
                 updTimer.Tick += delegate
                 {
                     updTimer.Stop();
@@ -1114,6 +1367,80 @@ namespace AndroidOsX
                 };
                 updTimer.Start();
             }
+
+            // Check GitHub remote notifications on startup
+            DispatcherTimer notifTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
+            notifTimer.Tick += delegate
+            {
+                notifTimer.Stop();
+                RefreshNotificationsFromGitHubAsync(true, true);
+            };
+            notifTimer.Start();
+        }
+
+        private void RefreshNotificationsFromGitHubAsync(bool showToastIfUnread, bool bypassCache)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    List<AppNotificationItem> items = NotificationService.FetchNotifications(bypassCache);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        UpdateNotificationUi(items, showToastIfUnread);
+                    }));
+                }
+                catch { }
+            });
+        }
+
+        private void UpdateNotificationUi(List<AppNotificationItem> items, bool showToastIfUnread)
+        {
+            _activeBannerNotif = null;
+            AppNotificationItem unreadToast = null;
+            if (items != null)
+            {
+                foreach (AppNotificationItem it in items)
+                {
+                    if (!it.Active || NotificationService.IsDismissed(it.Id)) continue;
+                    if (_activeBannerNotif == null && it.ShowInBanner) _activeBannerNotif = it;
+                    if (unreadToast == null && it.ShowToast) unreadToast = it;
+                }
+            }
+
+            if (_notifBanner != null)
+            {
+                if (_activeBannerNotif != null)
+                {
+                    ThemePalette pal = AppTheme.Current;
+                    string accent = pal.AccentBlue;
+                    if (_activeBannerNotif.Type == "warning" || _activeBannerNotif.Type == "urgent") accent = pal.AccentOrange;
+                    else if (_activeBannerNotif.Type == "success") accent = pal.AccentGreen;
+
+                    _notifBanner.BorderBrush = AppTheme.Brush(accent);
+                    _notifBannerTitle.Text = "🔔  " + _activeBannerNotif.Title;
+                    _notifBannerTitle.Foreground = AppTheme.Brush(accent);
+                    _notifBannerMsg.Text = _activeBannerNotif.Message;
+                    _notifBanner.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    _notifBanner.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            if (showToastIfUnread && unreadToast != null && !_mandatoryUpdateLock)
+            {
+                AppNotificationItem captured = unreadToast;
+                NotificationToastWindow toast = new NotificationToastWindow(captured, delegate
+                {
+                    NotificationService.DismissNotification(captured.Id);
+                    UpdateNotificationUi(NotificationService.Cached, false);
+                });
+                toast.Show();
+            }
+
+            if (_activeSectionIndex == SectionSettings) RenderActiveSection();
         }
 
         private void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -1123,6 +1450,11 @@ namespace AndroidOsX
 
         private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            if (_mandatoryUpdateLock)
+            {
+                ShutdownAll();
+                return;
+            }
             if (!_allowProcessClose && AppEnv.IsEmulatorRunning())
             {
                 e.Cancel = true;
@@ -1151,7 +1483,7 @@ namespace AndroidOsX
         private void OnEmuWatchTick(object sender, EventArgs e)
         {
             bool suppress = !UpdateService.State.AllowBuiltInEmuSettings;
-            if (AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(suppress) && suppress)
+            if (AppEnv.EnforceEmulatorFullScreenAndSuppressSettings(suppress) && suppress && !_mandatoryUpdateLock)
             {
                 if ((DateTime.UtcNow - _lastExtRedirectUtc).TotalMilliseconds > 500)
                 {
@@ -1168,17 +1500,13 @@ namespace AndroidOsX
                 _emuWasSeenRunning = true;
                 _stoppedTicksInDirectMode = 0;
             }
-            else if (_directLaunchUtc != DateTime.MinValue && !IsVisible)
+            else if (!_mandatoryUpdateLock && (_emuWasSeenRunning || (_directLaunchUtc != DateTime.MinValue && !IsVisible && (DateTime.UtcNow - _directLaunchUtc).TotalSeconds > 20)))
             {
-                bool pastStartupGrace = (DateTime.UtcNow - _directLaunchUtc).TotalSeconds > 20;
-                if (_emuWasSeenRunning || pastStartupGrace)
+                _stoppedTicksInDirectMode++;
+                if (_stoppedTicksInDirectMode >= 10)
                 {
-                    _stoppedTicksInDirectMode++;
-                    if (_stoppedTicksInDirectMode >= 12)
-                    {
-                        ShutdownAll();
-                        return;
-                    }
+                    ShutdownAll();
+                    return;
                 }
             }
 
@@ -1243,7 +1571,8 @@ namespace AndroidOsX
                         }));
                         return;
                     }
-                    AppEnv.StartEmulatorProcess(avds[0], "auto", false, true, true, false);
+                    AppEnv.StartEmulatorProcess(avds[0], "host", false, true, true, false);
+                    AppEnv.TuneGuestPerformanceAsync();
                 }
                 catch (Exception ex)
                 {
@@ -1336,7 +1665,7 @@ namespace AndroidOsX
                 Cursor = Cursors.Hand,
                 ToolTip = "برمجة وتطوير: " + AppEnv.DeveloperName
             };
-            brandFooter.MouseLeftButtonUp += delegate { SelectSection(13); };
+            brandFooter.MouseLeftButtonUp += delegate { SelectSection(SectionHelp); };
             StackPanel brandRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             ImageSource devLogo = AppEnv.LoadEmbeddedLogo();
             if (devLogo != null)
@@ -1370,7 +1699,40 @@ namespace AndroidOsX
 
             Grid contentWrapper = new Grid { Background = AppTheme.Brush(pal.WindowBg) };
             contentWrapper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            contentWrapper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentWrapper.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            // Remote GitHub Notification Banner
+            _notifBanner = new Border
+            {
+                Background = AppTheme.Brush(pal.InfoBadgeBg),
+                BorderBrush = AppTheme.Brush(pal.AccentBlue),
+                BorderThickness = new Thickness(0, 0, 0, 1.5),
+                Padding = new Thickness(12, 8, 12, 8),
+                Visibility = Visibility.Collapsed
+            };
+            Grid nbGrid = new Grid();
+            nbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            nbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            StackPanel nbText = new StackPanel();
+            _notifBannerTitle = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppTheme.Brush(pal.AccentBlue) };
+            _notifBannerMsg = new TextBlock { FontSize = 11.5, Foreground = AppTheme.Brush(pal.TextPrimary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+            nbText.Children.Add(_notifBannerTitle);
+            nbText.Children.Add(_notifBannerMsg);
+            Grid.SetColumn(nbText, 0);
+            nbGrid.Children.Add(nbText);
+            Button nbDismiss = AppEnv.MakeStyledButton("✕", pal.NeutralBtnBg, pal.NeutralBtnFg, 11, new Thickness(8, 2, 8, 2), pal.CardBorder, 24);
+            nbDismiss.VerticalAlignment = VerticalAlignment.Center;
+            nbDismiss.Click += delegate
+            {
+                if (_activeBannerNotif != null) NotificationService.DismissNotification(_activeBannerNotif.Id);
+                UpdateNotificationUi(NotificationService.Cached, false);
+            };
+            Grid.SetColumn(nbDismiss, 1);
+            nbGrid.Children.Add(nbDismiss);
+            _notifBanner.Child = nbGrid;
+            Grid.SetRow(_notifBanner, 0);
+            contentWrapper.Children.Add(_notifBanner);
 
             _dropBanner = new Border
             {
@@ -1388,7 +1750,7 @@ namespace AndroidOsX
                 Foreground = AppTheme.Brush(pal.SuccessText),
                 HorizontalAlignment = HorizontalAlignment.Center
             };
-            Grid.SetRow(_dropBanner, 0);
+            Grid.SetRow(_dropBanner, 1);
             contentWrapper.Children.Add(_dropBanner);
 
             ScrollViewer contentScroll = new ScrollViewer
@@ -1399,7 +1761,7 @@ namespace AndroidOsX
             };
             _sectionHost = new ContentControl();
             contentScroll.Content = _sectionHost;
-            Grid.SetRow(contentScroll, 1);
+            Grid.SetRow(contentScroll, 2);
             contentWrapper.Children.Add(contentScroll);
 
             Grid.SetColumn(contentWrapper, 1);
@@ -1436,7 +1798,7 @@ namespace AndroidOsX
                 Content = row,
                 Background = AppTheme.Brush(active ? pal.NavActiveBg : "Transparent"),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(10, 7, 10, 7),
+                Padding = new Thickness(10, 5, 10, 5),
                 Margin = new Thickness(0, 1, 0, 1),
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand
@@ -1464,6 +1826,10 @@ namespace AndroidOsX
 
         private void SelectSection(int idx)
         {
+            if (_mandatoryUpdateLock && idx != SectionSettings)
+            {
+                idx = SectionSettings;
+            }
             _activeSectionIndex = idx;
             ThemePalette pal = AppTheme.Current;
             for (int i = 0; i < _navButtons.Count; i++)
@@ -1610,7 +1976,15 @@ namespace AndroidOsX
                 string path = apk;
                 string name = System.IO.Path.GetFileName(path);
                 Log("Installing: " + name + " ...");
-                RunBg(name, delegate { return AppEnv.RunAdb("install -r \"" + path + "\"", 180000); });
+                RunBg(name, delegate
+                {
+                    string res = AppEnv.RunAdb("install -r \"" + path + "\"", 180000);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_activeSectionIndex == SectionApps) RefreshInstalledAppsAsync();
+                    }));
+                    return res;
+                });
             }
         }
 
@@ -1773,15 +2147,18 @@ namespace AndroidOsX
             UpdateSettingsState cfg = UpdateService.State;
             int qgw, qgh, qgdpi;
             AppEnv.ResolveDisplaySpec(cfg.EmulatorDisplayPreset, cfg.CustomDispWidth, cfg.CustomDispHeight, cfg.CustomDispDpi, out qgw, out qgh, out qgdpi);
+            int ramMb, cores;
+            AppEnv.GetOptimalHardwareProfile(out ramMb, out cores);
             AppEnv.UpdateAvdConfigResolution(avds[0], qgw, qgh, qgdpi);
 
-            ProcessStartInfo psi = new ProcessStartInfo(AppEnv.EmulatorExe, "-avd \"" + avds[0] + "\" -gpu auto -netdelay none -netspeed full -no-skin -prop persist.sys.locale=ar-EG")
+            ProcessStartInfo psi = new ProcessStartInfo(AppEnv.EmulatorExe, "-avd \"" + avds[0] + "\" -gpu host -cores " + cores + " -memory " + ramMb + " -no-boot-anim -no-metrics -netdelay none -netspeed full -no-skin -prop persist.sys.locale=ar-EG")
             {
                 WorkingDirectory = AppEnv.SdkRoot,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
             Process.Start(psi);
+            AppEnv.TuneGuestPerformanceAsync();
 
             for (int i = 0; i < 30; i++)
             {

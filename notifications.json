@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "notifications": [
+    {
+      "id": "v1.1.6-release",
+      "active": true,
+      "title": "تحديث androidos_x v1.1.6",
+      "message": "تم تسريع أداء المحاكي وتفعيل إدارة التطبيقات (الحذف والإضافة) وأزرار الصور والكاميرا والإشعارات.",
+      "type": "info",
+      "showInBanner": true,
+      "showToast": true,
+      "actionText": "",
+      "actionUrl": ""
+    }
+  ]
+}

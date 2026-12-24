@@ -40,8 +40,9 @@ namespace AndroidOsX
                 case 9: _sectionHost.Content = BuildBugReportLogsSection(); break;
                 case 10: _sectionHost.Content = BuildSnapshotsSection(); break;
                 case 11: _sectionHost.Content = BuildRecordPlaybackSection(); break;
-                case 12: _sectionHost.Content = BuildSettingsSection(); break;
-                case 13: _sectionHost.Content = BuildHelpSection(); break;
+                case SectionApps: _sectionHost.Content = BuildAppsManagerSection(); break;
+                case SectionSettings: _sectionHost.Content = BuildSettingsSection(); break;
+                case SectionHelp: _sectionHost.Content = BuildHelpSection(); break;
                 default: _sectionHost.Content = BuildDisplaysSection(); break;
             }
         }
@@ -1151,6 +1152,14 @@ namespace AndroidOsX
                 });
             };
 
+            Button camBtn = AppEnv.MakeStyledButton("📷  فتح الكاميرا", "#6E40C9", "#FFFFFF", 12.5, new Thickness(14, 8, 14, 8), null, 38);
+            camBtn.Margin = new Thickness(0, 4, 8, 4);
+            camBtn.Click += delegate { RunBg("Camera", delegate { return AppEnv.OpenCameraInEmulator(); }); };
+
+            Button photosBtn = AppEnv.MakeStyledButton("🖼  فتح الصور", "#1F6FEB", "#FFFFFF", 12.5, new Thickness(14, 8, 14, 8), null, 38);
+            photosBtn.Margin = new Thickness(0, 4, 8, 4);
+            photosBtn.Click += delegate { RunBg("Photos", delegate { return AppEnv.OpenPhotosInEmulator(); }); };
+
             Button recBtn = AppEnv.MakeStyledButton(_isRecording ? "⏹  إيقاف التسجيل" : "⏺  بدء تسجيل الفيديو", _isRecording ? "#DA3633" : "#238636", "#FFFFFF", 12.5, new Thickness(14, 8, 14, 8), null, 38);
             recBtn.Margin = new Thickness(0, 4, 8, 4);
             recBtn.Click += delegate
@@ -1176,7 +1185,7 @@ namespace AndroidOsX
             openFolderBtn.Margin = new Thickness(0, 4, 0, 4);
             openFolderBtn.Click += delegate { Process.Start(new ProcessStartInfo(picsDir) { UseShellExecute = true }); };
 
-            rBtns.Children.Add(ssBtn); rBtns.Children.Add(recBtn); rBtns.Children.Add(openFolderBtn);
+            rBtns.Children.Add(ssBtn); rBtns.Children.Add(camBtn); rBtns.Children.Add(photosBtn); rBtns.Children.Add(recBtn); rBtns.Children.Add(openFolderBtn);
             recSp.Children.Add(rBtns);
             recCard.Child = recSp;
             sp.Children.Add(recCard);
@@ -1197,6 +1206,325 @@ namespace AndroidOsX
             sp.Children.Add(apkCard);
 
             return sp;
+        }
+
+        // ===== 12. APPS MANAGER (Home Screen Add & Delete) =====
+        private class InstalledAppItem
+        {
+            public string PackageName { get; set; }
+            public string Label { get; set; }
+            public bool IsUserApp { get; set; }
+        }
+
+        private List<InstalledAppItem> _installedAppsCache = new List<InstalledAppItem>();
+        private bool _appsLoading;
+        private bool _includeSystemLauncherApps = true;
+        private string _appsFilterText = "";
+        private string _appsStatusMsg = "";
+        private StackPanel _appsListHost;
+        private TextBlock _appsStatusBlock;
+
+        private static string FormatFriendlyPackageLabel(string pkg)
+        {
+            if (string.IsNullOrEmpty(pkg)) return "";
+            switch (pkg)
+            {
+                case "com.android.camera2": return "الكاميرا (Camera)";
+                case "com.google.android.apps.photos": return "الصور (Photos)";
+                case "com.android.chrome": return "متصفح كروم (Chrome)";
+                case "com.android.vending": return "متجر بلاي (Play Store)";
+                case "com.google.android.youtube": return "يوتيوب (YouTube)";
+                case "com.google.android.apps.maps": return "خرائط قوقل (Maps)";
+                case "com.google.android.gm": return "البريد (Gmail)";
+                case "com.android.settings": return "إعدادات النظام";
+                case "com.google.android.deskclock": return "الساعة";
+                case "com.google.android.contacts": return "جهات الاتصال";
+                case "com.google.android.dialer": return "الهاتف";
+                case "com.google.android.apps.messaging": return "الرسائل";
+                case "com.google.android.calendar": return "التقويم";
+                case "com.google.android.calculator": return "الآلة الحاسبة";
+                case "com.google.android.documentsui": return "الملفات (Files)";
+            }
+            string[] parts = pkg.Split('.');
+            string last = parts[parts.Length - 1];
+            if (last.Length > 0) last = char.ToUpperInvariant(last[0]) + last.Substring(1);
+            return last;
+        }
+
+        private void RefreshInstalledAppsAsync()
+        {
+            if (_appsLoading) return;
+            _appsLoading = true;
+            _appsStatusMsg = "جاري جلب تطبيقات الشاشة الرئيسية...";
+            if (_appsStatusBlock != null) _appsStatusBlock.Text = _appsStatusMsg;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<InstalledAppItem> list = new List<InstalledAppItem>();
+                try
+                {
+                    if (!AppEnv.IsEmulatorRunning())
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            _appsLoading = false;
+                            _appsStatusMsg = "المحاكي متوقف حالياً.";
+                            if (_activeSectionIndex == SectionApps) RenderAppsListRows();
+                        }));
+                        return;
+                    }
+
+                    HashSet<string> userPkgs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    string raw3 = AppEnv.RunAdb("shell pm list packages -3", 10000);
+                    foreach (string line in raw3.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string t = line.Trim();
+                        if (t.StartsWith("package:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string pkg = t.Substring(8).Trim();
+                            if (!string.IsNullOrEmpty(pkg)) userPkgs.Add(pkg);
+                        }
+                    }
+
+                    HashSet<string> launcherPkgs = new HashSet<string>(userPkgs, StringComparer.OrdinalIgnoreCase);
+                    string rawHome = AppEnv.RunAdb("shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER", 10000);
+                    foreach (string line in rawHome.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string t = line.Trim();
+                        int slash = t.IndexOf('/');
+                        if (slash > 0 && !t.StartsWith("priority", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string pkg = t.Substring(0, slash).Trim();
+                            if (!string.IsNullOrEmpty(pkg) && !pkg.StartsWith("com.google.android.apps.nexuslauncher", StringComparison.OrdinalIgnoreCase))
+                            {
+                                launcherPkgs.Add(pkg);
+                            }
+                        }
+                    }
+
+                    foreach (string pkg in launcherPkgs)
+                    {
+                        list.Add(new InstalledAppItem
+                        {
+                            PackageName = pkg,
+                            Label = FormatFriendlyPackageLabel(pkg),
+                            IsUserApp = userPkgs.Contains(pkg)
+                        });
+                    }
+                    list.Sort(delegate(InstalledAppItem a, InstalledAppItem b)
+                    {
+                        if (a.IsUserApp != b.IsUserApp) return a.IsUserApp ? -1 : 1;
+                        return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
+                    });
+                }
+                catch { }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _appsLoading = false;
+                    _installedAppsCache = list;
+                    _appsStatusMsg = "تم العثور على " + list.Count + " تطبيق على الشاشة الرئيسية.";
+                    if (_activeSectionIndex == SectionApps) RenderAppsListRows();
+                }));
+            });
+        }
+
+        private UIElement BuildAppsManagerSection()
+        {
+            ThemePalette pal = AppTheme.Current;
+            StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
+            sp.Children.Add(SectionHeader("إدارة التطبيقات (الشاشة الرئيسية)", "إضافة تطبيقات جديدة (APK) وحذف أو إخفاء التطبيقات من الشاشة الرئيسية", pal));
+
+            Border topCard = PanelCard(pal);
+            StackPanel topSp = new StackPanel();
+
+            WrapPanel actions = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            Button addApkBtn = AppEnv.MakeStyledButton("➕  إضافة تطبيق (APK)", "#238636", "#FFFFFF", 12.5, new Thickness(16, 8, 16, 8), null, 38);
+            addApkBtn.Margin = new Thickness(0, 2, 8, 2);
+            addApkBtn.Click += delegate { BrowseApks(); };
+            actions.Children.Add(addApkBtn);
+
+            Button refreshListBtn = AppEnv.MakeStyledButton("🔄  تحديث القائمة", "#1F6FEB", "#FFFFFF", 12.5, new Thickness(14, 8, 14, 8), null, 38);
+            refreshListBtn.Margin = new Thickness(0, 2, 8, 2);
+            refreshListBtn.Click += delegate { RefreshInstalledAppsAsync(); };
+            actions.Children.Add(refreshListBtn);
+
+            Button refreshHomeBtn = AppEnv.MakeStyledButton("⌂  تحديث الشاشة الرئيسية", pal.NeutralBtnBg, pal.NeutralBtnFg, 12.5, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 38);
+            refreshHomeBtn.Margin = new Thickness(0, 2, 0, 2);
+            refreshHomeBtn.Click += delegate
+            {
+                RunBg("HomeRefresh", delegate
+                {
+                    return AppEnv.RunAdb("shell \"am force-stop com.google.android.apps.nexuslauncher; input keyevent 3\"", 10000);
+                });
+            };
+            actions.Children.Add(refreshHomeBtn);
+            topSp.Children.Add(actions);
+
+            Grid filterRow = new Grid();
+            filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBox searchBox = InputBox(_appsFilterText, pal, false);
+            searchBox.ToolTip = "بحث باسم التطبيق أو الحزمة";
+            searchBox.TextChanged += delegate
+            {
+                _appsFilterText = searchBox.Text ?? "";
+                RenderAppsListRows();
+            };
+            Grid.SetColumn(searchBox, 0);
+            filterRow.Children.Add(searchBox);
+
+            CheckBox sysChk = new CheckBox
+            {
+                Content = "إظهار تطبيقات الشاشة الأساسية",
+                IsChecked = _includeSystemLauncherApps,
+                Foreground = AppTheme.Brush(pal.TextSecondary),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            sysChk.Checked += delegate { _includeSystemLauncherApps = true; RenderAppsListRows(); };
+            sysChk.Unchecked += delegate { _includeSystemLauncherApps = false; RenderAppsListRows(); };
+            Grid.SetColumn(sysChk, 2);
+            filterRow.Children.Add(sysChk);
+            topSp.Children.Add(filterRow);
+
+            _appsStatusBlock = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(_appsStatusMsg) ? "اضغط تحديث القائمة لعرض التطبيقات، أو أفلت ملف APK للإضافة." : _appsStatusMsg,
+                FontSize = 11.5,
+                Foreground = AppTheme.Brush(pal.AccentBlue),
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            topSp.Children.Add(_appsStatusBlock);
+
+            topCard.Child = topSp;
+            sp.Children.Add(topCard);
+
+            Border appsCard = PanelCard(pal);
+            _appsListHost = new StackPanel();
+            appsCard.Child = _appsListHost;
+            sp.Children.Add(appsCard);
+
+            if (_installedAppsCache.Count == 0 && AppEnv.IsEmulatorRunning())
+            {
+                RefreshInstalledAppsAsync();
+            }
+            else
+            {
+                RenderAppsListRows();
+            }
+
+            return sp;
+        }
+
+        private void RenderAppsListRows()
+        {
+            if (_appsListHost == null) return;
+            ThemePalette pal = AppTheme.Current;
+            _appsListHost.Children.Clear();
+            if (_appsStatusBlock != null && !string.IsNullOrEmpty(_appsStatusMsg)) _appsStatusBlock.Text = _appsStatusMsg;
+
+            string q = (_appsFilterText ?? "").Trim();
+            int shown = 0;
+            foreach (InstalledAppItem app in _installedAppsCache)
+            {
+                if (!_includeSystemLauncherApps && !app.IsUserApp) continue;
+                if (!string.IsNullOrEmpty(q) &&
+                    app.Label.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    app.PackageName.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                InstalledAppItem item = app;
+                shown++;
+                Border rowCard = new Border
+                {
+                    Background = AppTheme.Brush(pal.InputBg),
+                    BorderBrush = AppTheme.Brush(pal.CardBorder),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                Grid rg = new Grid();
+                rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                StackPanel infoSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                infoSp.Children.Add(new TextBlock
+                {
+                    Text = item.Label + (item.IsUserApp ? "  (مضاف)" : "  (أساسي)"),
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = AppTheme.Brush(item.IsUserApp ? pal.AccentGreen : pal.TextPrimary)
+                });
+                infoSp.Children.Add(new TextBlock
+                {
+                    Text = item.PackageName,
+                    FontSize = 11,
+                    Foreground = AppTheme.Brush(pal.TextMuted),
+                    FlowDirection = FlowDirection.LeftToRight,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                });
+                Grid.SetColumn(infoSp, 0);
+                rg.Children.Add(infoSp);
+
+                StackPanel bRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                Button launchBtn = AppEnv.MakeStyledButton("▶  فتح", "#1F6FEB", "#FFFFFF", 11.5, new Thickness(10, 4, 10, 4), null, 30);
+                launchBtn.Margin = new Thickness(0, 0, 6, 0);
+                launchBtn.Click += delegate
+                {
+                    RunBg("LaunchApp", delegate
+                    {
+                        return AppEnv.RunAdb("shell monkey -p " + item.PackageName + " -c android.intent.category.LAUNCHER 1", 8000);
+                    });
+                };
+                bRow.Children.Add(launchBtn);
+
+                Button delBtn = AppEnv.MakeStyledButton("🗑  حذف من الشاشة", "#DA3633", "#FFFFFF", 11.5, new Thickness(10, 4, 10, 4), null, 30);
+                delBtn.Click += delegate
+                {
+                    MessageBoxResult confirm = MessageBox.Show(
+                        this,
+                        "هل تريد حذف «" + item.Label + "» (" + item.PackageName + ") من الشاشة الرئيسية للمحاكي؟",
+                        "تأكيد الحذف",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+                    if (confirm != MessageBoxResult.Yes) return;
+
+                    RunBg("DeleteApp", delegate
+                    {
+                        string res = item.IsUserApp
+                            ? AppEnv.RunAdb("uninstall " + item.PackageName, 20000)
+                            : AppEnv.RunAdb("shell pm uninstall -k --user 0 " + item.PackageName, 20000);
+                        AppEnv.RunAdb("shell input keyevent 3", 5000);
+                        Dispatcher.BeginInvoke(new Action(delegate { RefreshInstalledAppsAsync(); }));
+                        return res;
+                    });
+                };
+                bRow.Children.Add(delBtn);
+
+                Grid.SetColumn(bRow, 1);
+                rg.Children.Add(bRow);
+                rowCard.Child = rg;
+                _appsListHost.Children.Add(rowCard);
+            }
+
+            if (shown == 0)
+            {
+                _appsListHost.Children.Add(new TextBlock
+                {
+                    Text = AppEnv.IsEmulatorRunning()
+                        ? "لا توجد تطبيقات مطابقة. يمكنك إضافة تطبيق عبر زر «➕ إضافة تطبيق (APK)» أو سحب ملف APK وإفلاته هنا."
+                        : "شغّل المحاكي ثم اضغط «تحديث القائمة» لعرض تطبيقات الشاشة الرئيسية وحذفها أو إضافة تطبيقات جديدة.",
+                    FontSize = 12,
+                    Foreground = AppTheme.Brush(pal.TextMuted),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
         }
 
         // Inline update state inside Settings section (no popup dialog)
@@ -1230,17 +1558,25 @@ namespace AndroidOsX
                 if (info.HasUpdate)
                 {
                     _inlineUpdateStatusText = info.IsMandatory
-                        ? ("يتوفر تحديث إلزامي: v" + info.Version)
+                        ? ("⚠ تحديث إجباري مطلوب: v" + info.Version + " — يجب التحديث الآن للاستمرار")
                         : ("يتوفر تحديث جديد: v" + info.Version);
                     _inlineUpdateStatusColor = info.IsMandatory ? pal.AccentOrange : pal.AccentGreen;
+                    if (info.IsMandatory)
+                    {
+                        _mandatoryUpdateLock = true;
+                        _activeSectionIndex = SectionSettings;
+                        SelectSection(SectionSettings);
+                        BringArabicSettingsInPlace();
+                    }
                 }
                 else
                 {
+                    _mandatoryUpdateLock = false;
                     _inlineUpdateStatusText = "أنت تستخدم أحدث إصدار!";
                     _inlineUpdateStatusColor = pal.AccentGreen;
                 }
             }
-            if (_activeSectionIndex == 12) RenderActiveSection();
+            if (_activeSectionIndex == SectionSettings) RenderActiveSection();
         }
 
         private void StartInlineUpdateCheck()
@@ -1250,7 +1586,7 @@ namespace AndroidOsX
             _inlineUpdateChecking = true;
             _inlineUpdateStatusText = "جاري فحص التحديثات...";
             _inlineUpdateStatusColor = pal.AccentBlue;
-            if (_activeSectionIndex == 12) RenderActiveSection();
+            if (_activeSectionIndex == SectionSettings) RenderActiveSection();
 
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1282,7 +1618,7 @@ namespace AndroidOsX
             _inlineDownloadDetail = "بدء التنزيل...";
             _inlineUpdateStatusText = "جاري تنزيل التحديث...";
             _inlineUpdateStatusColor = pal.AccentBlue;
-            if (_activeSectionIndex == 12) RenderActiveSection();
+            if (_activeSectionIndex == SectionSettings) RenderActiveSection();
 
             UpdateDownloader dl = new UpdateDownloader();
             _inlineDownloader = dl;
@@ -1319,7 +1655,7 @@ namespace AndroidOsX
                     {
                         _inlineUpdateStatusColor = curPal.AccentBlue;
                     }
-                    if (_activeSectionIndex == 12) RenderActiveSection();
+                    if (_activeSectionIndex == SectionSettings) RenderActiveSection();
                 }));
             };
 
@@ -1379,23 +1715,103 @@ namespace AndroidOsX
             sBtns.Children.Add(arNowBtn);
 
             Button themeBtn = AppEnv.MakeStyledButton(pal.IsLight ? "المظهر الداكن" : "المظهر الفاتح", pal.NeutralBtnBg, pal.NeutralBtnFg, 12, new Thickness(14, 8, 14, 8), pal.NeutralBtnBorder, 36);
-            themeBtn.Margin = new Thickness(0, 4, 0, 4);
+            themeBtn.Margin = new Thickness(0, 4, 8, 4);
             themeBtn.Click += delegate { ToggleTheme(); };
             sBtns.Children.Add(themeBtn);
+
+            Button exitBtn = AppEnv.MakeStyledButton("⏻  قفل وإغلاق البرنامج", "#DA3633", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
+            exitBtn.Margin = new Thickness(0, 4, 0, 4);
+            exitBtn.Click += delegate { ExitEmulatorAndProgram(); };
+            sBtns.Children.Add(exitBtn);
 
             optSp.Children.Add(sBtns);
             optCard.Child = optSp;
             sp.Children.Add(optCard);
 
-            // Inline Updates Card (Inside Settings, no extra window)
+            // GitHub Remote Notifications Card
+            Border notifCard = PanelCard(pal);
+            StackPanel nCardSp = new StackPanel();
+            Grid nHdr = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            nHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            nHdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            nHdr.Children.Add(new TextBlock
+            {
+                Text = "🔔  إشعارات التطبيق (التحكم عن بُعد)",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.AccentGreen),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            Button refNotifBtn = AppEnv.MakeStyledButton("تحديث الإشعارات", pal.NeutralBtnBg, pal.NeutralBtnFg, 11.5, new Thickness(12, 5, 12, 5), pal.NeutralBtnBorder, 30);
+            refNotifBtn.Click += delegate { RefreshNotificationsFromGitHubAsync(true, true); };
+            Grid.SetColumn(refNotifBtn, 1);
+            nHdr.Children.Add(refNotifBtn);
+            nCardSp.Children.Add(nHdr);
+
+            List<AppNotificationItem> notifs = NotificationService.Cached;
+            if (notifs.Count == 0)
+            {
+                nCardSp.Children.Add(new TextBlock
+                {
+                    Text = "لا توجد إشعارات نشطة حالياً.",
+                    FontSize = 12,
+                    Foreground = AppTheme.Brush(pal.TextMuted)
+                });
+            }
+            else
+            {
+                foreach (AppNotificationItem ni in notifs)
+                {
+                    AppNotificationItem item = ni;
+                    Border nb = new Border
+                    {
+                        Background = AppTheme.Brush(pal.InputBg),
+                        BorderBrush = AppTheme.Brush(NotificationService.IsDismissed(item.Id) ? pal.CardBorder : pal.AccentBlue),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(10, 7, 10, 7),
+                        Margin = new Thickness(0, 0, 0, 6)
+                    };
+                    StackPanel nbSp = new StackPanel();
+                    nbSp.Children.Add(new TextBlock
+                    {
+                        Text = item.Title,
+                        FontSize = 12.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = AppTheme.Brush(pal.TextPrimary)
+                    });
+                    if (!string.IsNullOrEmpty(item.Message))
+                    {
+                        nbSp.Children.Add(new TextBlock
+                        {
+                            Text = item.Message,
+                            FontSize = 11.5,
+                            Foreground = AppTheme.Brush(pal.TextSecondary),
+                            TextWrapping = TextWrapping.Wrap,
+                            Margin = new Thickness(0, 2, 0, 0)
+                        });
+                    }
+                    nb.Child = nbSp;
+                    nCardSp.Children.Add(nb);
+                }
+            }
+            notifCard.Child = nCardSp;
+            sp.Children.Add(notifCard);
+
+            // Inline Updates Card (Inside Settings, no extra window, supports Mandatory Update)
             Border updCard = PanelCard(pal);
+            if (_mandatoryUpdateLock)
+            {
+                updCard.BorderBrush = AppTheme.Brush(pal.AccentOrange);
+                updCard.BorderThickness = new Thickness(1.5);
+            }
             StackPanel uSp = new StackPanel();
             uSp.Children.Add(new TextBlock
             {
-                Text = "التحديثات",
+                Text = _mandatoryUpdateLock ? "⚠  التحديثات (تحديث إجباري مطلوب)" : "التحديثات",
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = AppTheme.Brush(pal.AccentBlue),
+                Foreground = AppTheme.Brush(_mandatoryUpdateLock ? pal.AccentOrange : pal.AccentBlue),
                 Margin = new Thickness(0, 0, 0, 10)
             });
 
@@ -1470,7 +1886,10 @@ namespace AndroidOsX
             }
             else if (_inlineUpdateInfo != null && _inlineUpdateInfo.HasUpdate)
             {
-                Button dlBtn = AppEnv.MakeStyledButton(_inlineUpdateDownloading ? "جاري التحميل..." : "⬇  تحميل التحديث", "#238636", "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
+                Button dlBtn = AppEnv.MakeStyledButton(
+                    _inlineUpdateDownloading ? "جاري التحميل..." : (_inlineUpdateInfo.IsMandatory ? "⬇  تحميل التحديث الإجباري الآن" : "⬇  تحميل التحديث"),
+                    _inlineUpdateInfo.IsMandatory ? "#D97706" : "#238636",
+                    "#FFFFFF", 12, new Thickness(14, 8, 14, 8), null, 36);
                 dlBtn.IsEnabled = !_inlineUpdateDownloading;
                 dlBtn.Margin = new Thickness(0, 4, 8, 4);
                 dlBtn.Click += delegate { StartInlineUpdateDownload(); };

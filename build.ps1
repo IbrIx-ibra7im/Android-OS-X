@@ -6,7 +6,7 @@ param(
     [string]$OutDir = "dist",
     [switch]$GenerateManifest,
     [string]$MinimumSupportedVersion = "1.0.0",
-    [bool]$ForceUpdate = $false,
+    [bool]$ForceUpdate = $true,
     [string]$Title = "",
     [string]$Description = "",
     [string[]]$ReleaseNotes = @()
@@ -34,6 +34,7 @@ $sources = @(
     (Join-Path $root "src\UpdateConfig.cs"),
     (Join-Path $root "src\UpdateModels.cs"),
     (Join-Path $root "src\UpdateService.cs"),
+    (Join-Path $root "src\NotificationService.cs"),
     (Join-Path $root "src\UpdateDownloader.cs"),
     (Join-Path $root "src\UpdateDialog.cs"),
     (Join-Path $root "src\UpdateScreen.cs"),

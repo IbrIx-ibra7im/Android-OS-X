@@ -145,6 +145,31 @@ namespace AndroidOsX.Updater
             RaiseSettingsChanged();
         }
 
+        public static void DismissNotificationId(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return;
+            string clean = id.Trim();
+            lock (_sync)
+            {
+                if (_state == null) _state = LoadSettingsInternal();
+                if (_state.DismissedNotificationIds == null) _state.DismissedNotificationIds = new List<string>();
+                bool exists = false;
+                foreach (string s in _state.DismissedNotificationIds)
+                {
+                    if (string.Equals(s, clean, StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+                }
+                if (!exists)
+                {
+                    _state.DismissedNotificationIds.Add(clean);
+                    if (_state.DismissedNotificationIds.Count > 40)
+                    {
+                        _state.DismissedNotificationIds.RemoveRange(0, _state.DismissedNotificationIds.Count - 40);
+                    }
+                    SaveSettingsInternal(_state);
+                }
+            }
+        }
+
         public static bool IsVersionDismissed(string version)
         {
             return !string.IsNullOrEmpty(State.DismissedVersion) &&
@@ -297,37 +322,39 @@ namespace AndroidOsX.Updater
         private static Dictionary<string, object> FetchLatestReleaseJson(string owner, string repo)
         {
             JavaScriptSerializer ser = new JavaScriptSerializer();
-            string latestUrl = UpdateConfig.GetLatestReleaseApiUrl(owner, repo);
+            Dictionary<string, object> bestRel = null;
+            string bestVer = "";
+
             try
             {
-                string body = HttpGetString(latestUrl, true);
-                Dictionary<string, object> obj = ser.Deserialize<Dictionary<string, object>>(body);
-                if (obj != null) return obj;
-            }
-            catch (WebException wex)
-            {
-                HttpWebResponse httpResp = wex.Response as HttpWebResponse;
-                if (httpResp == null || httpResp.StatusCode != HttpStatusCode.NotFound)
+                string listUrl = UpdateConfig.GetReleasesListApiUrl(owner, repo);
+                string listBody = HttpGetString(listUrl, true);
+                ArrayList list = ser.Deserialize<ArrayList>(listBody);
+                if (list != null)
                 {
-                    throw;
+                    foreach (object item in list)
+                    {
+                        Dictionary<string, object> rel = item as Dictionary<string, object>;
+                        if (rel == null) continue;
+                        if (GetBool(rel, "draft") || GetBool(rel, "prerelease")) continue;
+                        string ver = CleanVersion(GetString(rel, "tag_name"));
+                        if (bestRel == null || CompareVersions(ver, bestVer) > 0)
+                        {
+                            bestRel = rel;
+                            bestVer = ver;
+                        }
+                    }
                 }
             }
+            catch { }
 
-            // Fallback to /releases list if /releases/latest returned 404
-            string listUrl = UpdateConfig.GetReleasesListApiUrl(owner, repo);
-            string listBody = HttpGetString(listUrl, true);
-            ArrayList list = ser.Deserialize<ArrayList>(listBody);
-            if (list != null)
-            {
-                foreach (object item in list)
-                {
-                    Dictionary<string, object> rel = item as Dictionary<string, object>;
-                    if (rel == null) continue;
-                    bool isDraft = GetBool(rel, "draft");
-                    bool isPre = GetBool(rel, "prerelease");
-                    if (!isDraft && !isPre) return rel;
-                }
-            }
+            if (bestRel != null) return bestRel;
+
+            string latestUrl = UpdateConfig.GetLatestReleaseApiUrl(owner, repo);
+            string body = HttpGetString(latestUrl, true);
+            Dictionary<string, object> obj = ser.Deserialize<Dictionary<string, object>>(body);
+            if (obj != null) return obj;
+
             throw new NoPublishedReleaseException("لا يوجد أي إصدار منشور ومستقر حالياً.");
         }
 
@@ -649,7 +676,7 @@ namespace AndroidOsX.Updater
 
             bool belowMin = !string.IsNullOrEmpty(info.MinimumSupportedVersion) &&
                             CompareVersions(info.CurrentVersion, info.MinimumSupportedVersion) < 0;
-            info.IsMandatory = info.HasUpdate && (info.ForceUpdate || belowMin);
+            info.IsMandatory = info.HasUpdate && (info.ForceUpdate || belowMin || UpdateConfig.AlwaysForceUpdates);
         }
 
         private static int GetWindowsAssetPriority(string name)
