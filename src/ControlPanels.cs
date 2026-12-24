@@ -1261,22 +1261,64 @@ namespace AndroidOsX
         {
             ThemePalette pal = AppTheme.Current;
             StackPanel sp = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-            sp.Children.Add(SectionHeader("مساعدة", "نبذة عن التطبيق والتواصل والدعم الفني", pal));
+            sp.Children.Add(SectionHeader("مساعدة", "معلومات المبرمج والتطبيق والتواصل المباشر", pal));
 
-            Border infoCard = PanelCard(pal);
-            StackPanel iSp = new StackPanel();
-            iSp.Children.Add(new TextBlock { Text = AppEnv.AppName + "  v" + UpdateConfig.CurrentVersion, FontSize = 17, FontWeight = FontWeights.Bold, Foreground = AppTheme.Brush(pal.TextPrimary), FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Right });
-            iSp.Children.Add(new TextBlock
+            // Programmer Brand Card (ibrix + custom logo)
+            Border devCard = PanelCard(pal);
+            Grid devGrid = new Grid();
+            devGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            devGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            devGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            ImageSource logoSrc = AppEnv.LoadEmbeddedLogo();
+            if (logoSrc != null)
             {
-                Text = "لوحة تحكم متكاملة وسريعة لإدارة وتشغيل محاكي أندرويد، تدعم التحكم في الشاشات والدقة، الشبكة، البطارية، الموقع الجغرافي، الهاتف والرسائل، أزرار التنقل، الميكروفون، البصمة، المستشعرات، اللقطات السريعة، تسجيل الفيديو، وتثبيت ملفات APK.",
-                FontSize = 12.5,
+                Image logoImg = new Image { Source = logoSrc, Height = 58, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapScalingMode(logoImg, BitmapScalingMode.HighQuality);
+                Border logoBadge = new Border
+                {
+                    Background = Brushes.White,
+                    BorderBrush = AppTheme.Brush(pal.CardBorder),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(12, 8, 12, 8),
+                    Child = logoImg,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(logoBadge, 0);
+                devGrid.Children.Add(logoBadge);
+            }
+
+            StackPanel devText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            devText.Children.Add(new TextBlock
+            {
+                Text = AppEnv.AppName + "  v" + UpdateConfig.CurrentVersion,
+                FontSize = 16.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.Brush(pal.TextPrimary),
+                FlowDirection = FlowDirection.LeftToRight,
+                HorizontalAlignment = HorizontalAlignment.Left
+            });
+            devText.Children.Add(new TextBlock
+            {
+                Text = "تطوير وبرمجة: " + AppEnv.DeveloperName,
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.AccentGreen),
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+            devText.Children.Add(new TextBlock
+            {
+                Text = "لوحة تحكم عربية متكاملة لإدارة محاكي أندرويد 17 بكفاءة وسرعة عالية.",
+                FontSize = 12,
                 Foreground = AppTheme.Brush(pal.TextSecondary),
                 TextWrapping = TextWrapping.Wrap,
-                LineHeight = 20,
-                Margin = new Thickness(0, 8, 0, 0)
+                Margin = new Thickness(0, 4, 0, 0)
             });
-            infoCard.Child = iSp;
-            sp.Children.Add(infoCard);
+            Grid.SetColumn(devText, 2);
+            devGrid.Children.Add(devText);
+            devCard.Child = devGrid;
+            sp.Children.Add(devCard);
 
             Border waCard = new Border
             {

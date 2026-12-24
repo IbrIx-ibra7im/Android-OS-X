@@ -20,9 +20,11 @@ using WinForms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("androidos_x")]
 [assembly: AssemblyDescription("androidos_x Control Panel & Full Emulator Controller")]
+[assembly: AssemblyCompany("ibrix")]
 [assembly: AssemblyProduct("androidos_x")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyCopyright("Copyright © ibrix")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace AndroidOsX
 {
@@ -111,6 +113,7 @@ namespace AndroidOsX
     public static class AppEnv
     {
         public const string AppName = "androidos_x";
+        public const string DeveloperName = "ibrix";
         public const string WhatsAppNumber = "249906840981";
         public const string WhatsAppDisplay = "\u200e+249906840981\u200e";
         public const string WhatsAppUrl = "https://wa.me/249906840981";
@@ -151,6 +154,26 @@ namespace AndroidOsX
                         best.Freeze();
                         return best;
                     }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static ImageSource LoadEmbeddedLogo()
+        {
+            try
+            {
+                Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("ibrix-logo.png");
+                if (st != null)
+                {
+                    BitmapImage bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = st;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
                 }
             }
             catch { }
@@ -1277,6 +1300,10 @@ namespace AndroidOsX
                 BorderBrush = AppTheme.Brush(pal.CardBorder),
                 BorderThickness = new Thickness(1, 0, 0, 0)
             };
+            Grid sideGrid = new Grid();
+            sideGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            sideGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
             ScrollViewer navScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             StackPanel navStack = new StackPanel { Margin = new Thickness(6, 8, 6, 8) };
             _navButtons.Clear();
@@ -1301,7 +1328,47 @@ namespace AndroidOsX
             }
 
             navScroll.Content = navStack;
-            sidebarBorder.Child = navScroll;
+            Grid.SetRow(navScroll, 0);
+            sideGrid.Children.Add(navScroll);
+
+            // Compact developer signature footer with embedded Ibrix logo
+            Border brandFooter = new Border
+            {
+                BorderBrush = AppTheme.Brush(pal.CardBorder),
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(10, 8, 10, 8),
+                Cursor = Cursors.Hand,
+                ToolTip = "برمجة وتطوير: " + AppEnv.DeveloperName
+            };
+            brandFooter.MouseLeftButtonUp += delegate { SelectSection(13); };
+            StackPanel brandRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            ImageSource devLogo = AppEnv.LoadEmbeddedLogo();
+            if (devLogo != null)
+            {
+                Border logoPill = new Border
+                {
+                    Background = Brushes.White,
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(5, 2, 5, 2),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Child = new Image { Source = devLogo, Height = 20, Stretch = Stretch.Uniform }
+                };
+                RenderOptions.SetBitmapScalingMode(logoPill.Child, BitmapScalingMode.HighQuality);
+                brandRow.Children.Add(logoPill);
+            }
+            brandRow.Children.Add(new TextBlock
+            {
+                Text = "تطوير: " + AppEnv.DeveloperName,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.Brush(pal.AccentGreen),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            brandFooter.Child = brandRow;
+            Grid.SetRow(brandFooter, 1);
+            sideGrid.Children.Add(brandFooter);
+
+            sidebarBorder.Child = sideGrid;
             Grid.SetColumn(sidebarBorder, 0);
             mainArea.Children.Add(sidebarBorder);
 

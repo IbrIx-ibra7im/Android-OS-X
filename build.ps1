@@ -27,6 +27,7 @@ if (-not (Test-Path $OutDir)) {
 
 $exePath = Join-Path $OutDir "androidos_x.exe"
 $icoPath = Join-Path $root "assets\emulator-play.ico"
+$logoPath = Join-Path $root "assets\ibrix-logo.png"
 
 $sources = @(
     (Join-Path $root "src\AppTheme.cs"),
@@ -54,6 +55,7 @@ $refs = @(
     /out:"$exePath" `
     /win32icon:"$icoPath" `
     /resource:"$icoPath,emulator-play.ico" `
+    /resource:"$logoPath,ibrix-logo.png" `
     $refs `
     $sources
 
